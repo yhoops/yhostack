@@ -1,0 +1,136 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("yhostack.py")
+
+
+class YhostackCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_init_defaults_to_preview_without_writing(self):
+        result = self.run_cli("init")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("preview", result.stdout.lower())
+        self.assertFalse((self.root / ".yhostack").exists())
+
+    def test_init_apply_creates_minimal_config_idempotently(self):
+        result = self.run_cli("init", "--apply")
+        config_path = self.root / ".yhostack" / "config.json"
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(config["version"], 1)
+        self.assertEqual(config["contexts"], [])
+        self.assertTrue((self.root / config["tasks_dir"] / "archive").is_dir())
+
+        config["owner"] = "keep"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        again = self.run_cli("init", "--apply")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["owner"], "keep")
+
+    def test_context_selects_ancestor_and_matching_guidance_only(self):
+        (self.root / "CLAUDE.md").write_text("root instructions", encoding="utf-8")
+        (self.root / "src" / "billing").mkdir(parents=True)
+        (self.root / "src" / "AGENTS.md").write_text("src instructions", encoding="utf-8")
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "billing.md").write_text("billing guide", encoding="utf-8")
+        (self.root / "docs" / "other.md").write_text("other guide", encoding="utf-8")
+        rules_dir = self.root / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+        (rules_dir / "global.md").write_text("Always-on project rule", encoding="utf-8")
+        (rules_dir / "billing.md").write_text(
+            '---\npaths:\n  - "src/billing/**/*.py"\n---\nBilling rule', encoding="utf-8"
+        )
+        (rules_dir / "other.md").write_text(
+            '---\npaths: "src/other/**"\n---\nOther rule', encoding="utf-8"
+        )
+        config_dir = self.root / ".yhostack"
+        config_dir.mkdir()
+        (config_dir / "config.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "tasks_dir": ".yhostack/tasks",
+                    "contexts": [
+                        {
+                            "name": "billing",
+                            "paths": ["src/billing/**"],
+                            "guides": ["docs/billing.md", "docs/missing.md"],
+                        },
+                        {
+                            "name": "other",
+                            "paths": ["src/other/**"],
+                            "guides": ["docs/other.md"],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = self.run_cli("context", "src/billing/handler.py")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CLAUDE.md", result.stdout)
+        self.assertIn("src/AGENTS.md", result.stdout)
+        self.assertIn("docs/billing.md", result.stdout)
+        self.assertIn(".claude/rules/global.md", result.stdout)
+        self.assertIn(".claude/rules/billing.md", result.stdout)
+        self.assertNotIn("docs/other.md", result.stdout)
+        self.assertNotIn(".claude/rules/other.md", result.stdout)
+        self.assertNotIn("missing.md", result.stdout)
+
+    def test_task_new_is_idempotent_and_archive_is_idempotent(self):
+        initialized = self.run_cli("init", "--apply")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        create = self.run_cli("task", "new", "--slug", "payment-export", "--title", "Payment export")
+        task_path = self.root / ".yhostack" / "tasks" / "payment-export.md"
+        first_contents = task_path.read_text(encoding="utf-8")
+        create_again = self.run_cli("task", "new", "--slug", "payment-export", "--title", "Different title")
+
+        self.assertEqual(create.returncode, 0, create.stderr)
+        self.assertEqual(create_again.returncode, 0, create_again.stderr)
+        self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
+        self.assertIn("already exists", create_again.stdout.lower())
+
+        archive = self.run_cli("task", "archive", "--slug", "payment-export")
+        archived = list((self.root / ".yhostack" / "tasks" / "archive").rglob("payment-export.md"))
+        archive_again = self.run_cli("task", "archive", "--slug", "payment-export")
+
+        self.assertEqual(archive.returncode, 0, archive.stderr)
+        self.assertEqual(len(archived), 1)
+        self.assertFalse(task_path.exists())
+        self.assertEqual(archive_again.returncode, 0, archive_again.stderr)
+        self.assertIn("already archived", archive_again.stdout.lower())
+
+    def test_task_slug_cannot_escape_configured_task_directory(self):
+        initialized = self.run_cli("init", "--apply")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        result = self.run_cli("task", "new", "--slug", "../outside", "--title", "No escape")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / ".yhostack" / "tasks" / "outside.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

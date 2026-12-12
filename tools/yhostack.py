@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Small, dependency-free project context and task-record helper for yhostack."""
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+CONFIG_RELATIVE = Path(".yhostack") / "config.json"
+DEFAULT_TASKS_DIR = ".yhostack/tasks"
+GUIDANCE_NAMES = ("AGENTS.md", "CLAUDE.md")
+PROJECT_MARKERS = (
+    "package.json",
+    "pyproject.toml",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "Gemfile",
+)
+SLUG_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+
+
+class YhostackError(Exception):
+    """An actionable input or project-state error."""
+
+
+def now_utc():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def relative_posix(path, root):
+    return path.resolve().relative_to(root.resolve()).as_posix()
+
+
+def safe_project_path(root, value, label):
+    candidate = Path(value)
+    if candidate.is_absolute():
+        raise YhostackError("{} must be a project-relative path: {}".format(label, value))
+    resolved = (root / candidate).resolve()
+    try:
+        resolved.relative_to(root.resolve())
+    except ValueError:
+        raise YhostackError("{} must stay inside the project: {}".format(label, value))
+    return resolved
+
+
+def config_path(root):
+    return root / CONFIG_RELATIVE
+
+
+def load_config(root, create_default=False):
+    path = config_path(root)
+    if not path.exists():
+        if create_default:
+            return {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": []}
+        raise YhostackError("yhostack is not initialized; run `init --apply` first")
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise YhostackError("cannot read {}: {}".format(relative_posix(path, root), error))
+    if not isinstance(config, dict) or config.get("version") != 1:
+        raise YhostackError("unsupported or invalid .yhostack/config.json")
+    if not isinstance(config.get("contexts", []), list):
+        raise YhostackError("config `contexts` must be a list")
+    if not isinstance(config.get("tasks_dir", DEFAULT_TASKS_DIR), str):
+        raise YhostackError("config `tasks_dir` must be a project-relative path")
+    return config
+
+
+def atomic_write(path, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(contents)
+        os.replace(str(temporary), str(path))
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def discover_packages(root):
+    package_dirs = []
+    for parent_name in ("apps", "packages", "services"):
+        parent = root / parent_name
+        if not parent.is_dir():
+            continue
+        for child in sorted(parent.iterdir()):
+            if child.is_dir() and any((child / marker).is_file() for marker in PROJECT_MARKERS):
+                package_dirs.append(relative_posix(child, root))
+    return package_dirs
+
+
+def handle_init(args):
+    root = args.root.resolve()
+    if not root.is_dir():
+        raise YhostackError("project root is not a directory: {}".format(root))
+
+    config = config_path(root)
+    guidance = [name for name in GUIDANCE_NAMES if (root / name).is_file()]
+    packages = discover_packages(root)
+    print("Project: {}".format(root))
+    print("Existing root guidance: {}".format(", ".join(guidance) if guidance else "none"))
+    print("Detected package roots: {}".format(", ".join(packages) if packages else "none"))
+
+    if not args.apply:
+        state = "existing configuration will be preserved" if config.exists() else "preview only; no files changed"
+        print("yhostack init: {}".format(state))
+        print("Apply will create only .yhostack/config.json and the active/archive task directories.")
+        print("It will not create or overwrite AGENTS.md, CLAUDE.md, skills, or package specs.")
+        return 0
+
+    if not config.exists():
+        initial = {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": []}
+        atomic_write(config, json.dumps(initial, indent=2) + "\n")
+        print("Created .yhostack/config.json")
+    else:
+        print("Preserved existing .yhostack/config.json")
+
+    loaded = load_config(root)
+    tasks = safe_project_path(root, loaded.get("tasks_dir", DEFAULT_TASKS_DIR), "tasks_dir")
+    tasks.mkdir(parents=True, exist_ok=True)
+    (tasks / "archive").mkdir(parents=True, exist_ok=True)
+    print("Ready: {} and {}/archive".format(relative_posix(tasks, root), relative_posix(tasks, root)))
+    return 0
+
+
+def guidance_for_target(root, target):
+    resolved = safe_project_path(root, target, "target path")
+    current = resolved if resolved.is_dir() else resolved.parent
+    ancestors = [current] + list(current.parents)
+    selected = []
+    for directory in reversed(ancestors):
+        if directory == root.parent:
+            continue
+        if directory != root and root not in directory.parents:
+            continue
+        for name in GUIDANCE_NAMES:
+            candidate = directory / name
+            if candidate.is_file():
+                selected.append(candidate)
+    return selected
+
+
+def context_matches(target, pattern):
+    normalized = pattern.replace("\\", "/").strip("/")
+    target = target.strip("/")
+    base = normalized[:-3] if normalized.endswith("/**") else normalized
+    variants = {normalized}
+    pending = [normalized]
+    while pending:
+        candidate = pending.pop()
+        marker = candidate.find("**/")
+        if marker >= 0:
+            optional = candidate[:marker] + candidate[marker + 3 :]
+            if optional not in variants:
+                variants.add(optional)
+                pending.append(optional)
+    return (
+        any(fnmatch.fnmatchcase(target, variant) for variant in variants)
+        or (target == base and normalized.endswith("/**"))
+        or (normalized.endswith("/**") and target.startswith(base + "/"))
+    )
+
+
+def unquote_pattern(value):
+    value = value.strip().rstrip(",")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '\"'):
+        return value[1:-1]
+    return value
+
+
+def rule_path_patterns(path):
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", text)
+    if not match:
+        return []
+    lines = match.group(1).splitlines()
+    for index, line in enumerate(lines):
+        if not re.match(r"^paths\s*:", line):
+            continue
+        value = line.split(":", 1)[1].strip()
+        if value:
+            value = value.strip("[]")
+            return [unquote_pattern(item) for item in value.split(",") if unquote_pattern(item)]
+        patterns = []
+        for candidate in lines[index + 1 :]:
+            if candidate.strip() and not candidate[:1].isspace():
+                break
+            item = candidate.strip()
+            if item.startswith("-"):
+                pattern = unquote_pattern(item[1:])
+                if pattern:
+                    patterns.append(pattern)
+        return patterns
+    return []
+
+
+def matching_claude_rules(root, targets):
+    rules_dir = root / ".claude" / "rules"
+    if not rules_dir.is_dir():
+        return []
+    selected = []
+    normalized_targets = [target.replace("\\", "/").strip("/") for target in targets]
+    for path in sorted(rules_dir.rglob("*.md")):
+        patterns = rule_path_patterns(path)
+        if not patterns or any(
+            context_matches(target, pattern)
+            for target in normalized_targets
+            for pattern in patterns
+        ):
+            selected.append(path)
+    return selected
+
+
+def handle_context(args):
+    root = args.root.resolve()
+    if not root.is_dir():
+        raise YhostackError("project root is not a directory: {}".format(root))
+    config = load_config(root)
+    selected = set()
+    for target in args.paths:
+        for path in guidance_for_target(root, target):
+            selected.add(relative_posix(path, root))
+    for path in matching_claude_rules(root, args.paths):
+        selected.add(relative_posix(path, root))
+
+    contexts = config.get("contexts", [])
+    for item in contexts:
+        if not isinstance(item, dict):
+            raise YhostackError("each config context must be an object")
+        name = item.get("name", "unnamed")
+        patterns = item.get("paths", [])
+        guides = item.get("guides", [])
+        if not isinstance(patterns, list) or not all(isinstance(value, str) for value in patterns):
+            raise YhostackError("context `{}` paths must be a list of strings".format(name))
+        if not isinstance(guides, list) or not all(isinstance(value, str) for value in guides):
+            raise YhostackError("context `{}` guides must be a list of strings".format(name))
+        if any(context_matches(path.replace("\\", "/"), pattern) for path in args.paths for pattern in patterns):
+            for guide in guides:
+                candidate = safe_project_path(root, guide, "context guide")
+                if candidate.is_file():
+                    selected.add(relative_posix(candidate, root))
+
+    if selected:
+        print("Load these project-owned sources for the requested paths:")
+        for path in sorted(selected):
+            print("- {}".format(path))
+    else:
+        print("No matching project guidance found for: {}".format(", ".join(args.paths)))
+    print("Targets: {}".format(", ".join(args.paths)))
+    return 0
+
+
+def task_directory(root, config):
+    return safe_project_path(root, config.get("tasks_dir", DEFAULT_TASKS_DIR), "tasks_dir")
+
+
+def task_slug(value):
+    if not SLUG_PATTERN.fullmatch(value):
+        raise YhostackError("slug must use lowercase letters, numbers, and hyphens, and may not start or end with a hyphen")
+    return value
+
+
+def task_template(slug, title):
+    stamp = now_utc()
+    return """---
+id: {slug}
+status: active
+created: {stamp}
+updated: {stamp}
+---
+
+# {title}
+
+## Goal
+
+<!-- The user-visible outcome. -->
+
+## Scope
+
+### Included
+
+-
+
+### Excluded
+
+-
+
+## Acceptance criteria
+
+- [ ]
+
+## Decisions and risks
+
+<!-- Keep only unresolved choices and durable decisions relevant to this task. -->
+
+## Current progress
+
+<!-- Replace this summary at milestones. Do not append a session diary. -->
+
+## Verification evidence
+
+<!-- Record commands, observed results, and performance baselines when relevant. -->
+
+## Next action
+
+<!-- One concrete next step. Clear this when complete. -->
+""".format(slug=slug, title=title.strip(), stamp=stamp)
+
+
+def archived_paths(tasks, slug):
+    archive = tasks / "archive"
+    if not archive.is_dir():
+        return []
+    return sorted(archive.rglob(slug + ".md"))
+
+
+def handle_task_new(args):
+    root = args.root.resolve()
+    if not args.title.strip():
+        raise YhostackError("task title cannot be empty")
+    config = load_config(root)
+    tasks = task_directory(root, config)
+    slug = task_slug(args.slug)
+    active = tasks / (slug + ".md")
+    archived = archived_paths(tasks, slug)
+    if active.exists():
+        print("Task already exists: {}".format(relative_posix(active, root)))
+        return 0
+    if archived:
+        print("Task already archived: {}".format(relative_posix(archived[0], root)))
+        return 0
+    atomic_write(active, task_template(slug, args.title))
+    print("Created task: {}".format(relative_posix(active, root)))
+    return 0
+
+
+def handle_task_list(args):
+    root = args.root.resolve()
+    config = load_config(root)
+    tasks = task_directory(root, config)
+    if not tasks.is_dir():
+        print("No active tasks.")
+        return 0
+    active = sorted(path for path in tasks.glob("*.md") if path.is_file())
+    if not active:
+        print("No active tasks.")
+        return 0
+    for path in active:
+        print("- {}".format(relative_posix(path, root)))
+    return 0
+
+
+def set_task_status(contents, status):
+    if not contents.startswith("---\n"):
+        raise YhostackError("task record has no valid YAML frontmatter")
+    end = contents.find("\n---\n", 4)
+    if end < 0:
+        raise YhostackError("task record has an unterminated YAML frontmatter block")
+    frontmatter = contents[4:end]
+    if re.search(r"^status:\s*", frontmatter, re.MULTILINE):
+        frontmatter = re.sub(r"^status:\s*.*$", "status: {}".format(status), frontmatter, count=1, flags=re.MULTILINE)
+    else:
+        frontmatter += "\nstatus: {}".format(status)
+    if re.search(r"^updated:\s*", frontmatter, re.MULTILINE):
+        frontmatter = re.sub(r"^updated:\s*.*$", "updated: {}".format(now_utc()), frontmatter, count=1, flags=re.MULTILINE)
+    else:
+        frontmatter += "\nupdated: {}".format(now_utc())
+    return "---\n{}\n---\n{}".format(frontmatter, contents[end + 5 :])
+
+
+def handle_task_archive(args):
+    root = args.root.resolve()
+    config = load_config(root)
+    tasks = task_directory(root, config)
+    slug = task_slug(args.slug)
+    source = tasks / (slug + ".md")
+    if not source.is_file():
+        existing = archived_paths(tasks, slug)
+        if existing:
+            print("Task already archived: {}".format(relative_posix(existing[0], root)))
+            return 0
+        raise YhostackError("active task not found: {}".format(slug))
+
+    year = datetime.now(timezone.utc).strftime("%Y")
+    destination = tasks / "archive" / year / (slug + ".md")
+    if destination.exists():
+        raise YhostackError("archive destination already exists: {}".format(relative_posix(destination, root)))
+    updated = set_task_status(source.read_text(encoding="utf-8"), "archived")
+    atomic_write(source, updated)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(str(source), str(destination))
+    print("Archived task: {}".format(relative_posix(destination, root)))
+    return 0
+
+
+def add_root(parser):
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="project root (defaults to current directory)")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Project context and task records for yhostack")
+    add_root(parser)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    init = commands.add_parser("init", help="preview or apply minimal yhostack project setup")
+    init.add_argument("--apply", action="store_true", help="create the config and task directories")
+    init.set_defaults(handler=handle_init)
+
+    context = commands.add_parser("context", help="list guidance that applies to target paths")
+    context.add_argument("paths", nargs="+", help="project-relative file or directory paths")
+    context.set_defaults(handler=handle_context)
+
+    task = commands.add_parser("task", help="manage one living record per substantial task")
+    task_commands = task.add_subparsers(dest="task_command", required=True)
+
+    new = task_commands.add_parser("new", help="create one task record; repeat calls do not overwrite it")
+    new.add_argument("--slug", required=True)
+    new.add_argument("--title", required=True)
+    new.set_defaults(handler=handle_task_new)
+
+    listing = task_commands.add_parser("list", help="list active task records")
+    listing.set_defaults(handler=handle_task_list)
+
+    archive = task_commands.add_parser("archive", help="move a completed task into a year archive")
+    archive.add_argument("--slug", required=True)
+    archive.set_defaults(handler=handle_task_archive)
+
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.handler(args)
+    except YhostackError as error:
+        print("yhostack: {}".format(error), file=sys.stderr)
+        return 2
+    except OSError as error:
+        print("yhostack: filesystem operation failed: {}".format(error), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
