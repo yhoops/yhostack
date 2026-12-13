@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { getAssets } = require('./assets.cjs');
-const { MANIFEST_PATH, MANIFEST_PATHS, checkProject, installedVersion, parseArgs, sha256, updateProject } = require('./update.cjs');
+const { MANIFEST_PATH, MANIFEST_PATHS, manifestPathFor, checkProject, installedVersion, parseArgs, sha256, updateProject } = require('./update.cjs');
 
 const source = path.resolve(__dirname, '..');
 const commit = 'a'.repeat(40);
@@ -84,6 +84,61 @@ function update(root, remote, options = {}) {
     ...options,
   });
 }
+
+for (const platform of ['claude', 'omp']) {
+  test(`user scope ${platform} checks and updates managed assets with backups in the user root`, async t => {
+    const root = fixture(t);
+    const assets = getAssets(true, platform, 'user');
+    const files = {};
+    for (const asset of assets) {
+      const content = fs.readFileSync(path.join(source, asset.source));
+      const target = destination(root, asset.destination);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+      files[asset.destination] = sha256(content);
+    }
+    const manifestPath = manifestPathFor(platform, 'user');
+    fs.writeFileSync(destination(root, manifestPath), `${JSON.stringify({ version: 1, repository: 'yhoops/yhostack', ref: 'v0.1.0', commit: 'old-commit', files }, null, 2)}\n`);
+    const remote = createRemoteFetch(assets, { releaseTag: 'v0.2.0' });
+    const options = { root, scope: 'user', platform, fetchImpl: remote.fetchImpl, apiBase, rawBase };
+    const checked = await checkProject(options);
+    assert.equal(checked.local.version, 'v0.1.0');
+    assert.equal(checked.status, 'update-available');
+    const preview = await updateProject(options);
+    assert.equal(preview.applied, false);
+    assert.equal(installedVersion(root, platform, 'user').version, 'v0.1.0');
+    const updated = await updateProject({ ...options, apply: true });
+    assert.equal(updated.applied, true);
+    assert.ok(updated.backup);
+    for (const asset of assets) {
+      assert.deepEqual(fs.readFileSync(destination(root, asset.destination)), remote.remote.get(asset.source));
+      assert.deepEqual(fs.readFileSync(destination(root, `${updated.backup}/${asset.destination}`)), fs.readFileSync(path.join(source, asset.source)));
+    }
+    assert.equal(installedVersion(root, platform, 'user').version, 'v0.2.0');
+    assert.equal(fs.existsSync(destination(root, platform === 'claude' ? '.claude' : '.omp')), false);
+    const repeated = await updateProject({ ...options, apply: true });
+    assert.equal(repeated.replace.length, 0);
+    assert.equal(repeated.add.length, 0);
+    const changed = assets[0];
+    fs.writeFileSync(destination(root, changed.destination), 'local user edit');
+    const preserved = await updateProject({ ...options, apply: true });
+    assert.equal(preserved.conflicts[0].destination, changed.destination);
+    assert.equal(fs.readFileSync(destination(root, changed.destination), 'utf8'), 'local user edit');
+    const overwritten = await updateProject({ ...options, apply: true, overwrite: true });
+    assert.equal(fs.readFileSync(destination(root, `${overwritten.backup}/${changed.destination}`), 'utf8'), 'local user edit');
+    assert.deepEqual(fs.readFileSync(destination(root, changed.destination)), remote.remote.get(changed.source));
+  });
+}
+
+test('maintenance requires one explicit Agent for user scope and parses scope without widening defaults', async t => {
+  const root = fixture(t);
+  assert.equal(parseArgs(['--scope', 'user', '--platform', 'omp']).scope, 'user');
+  assert.equal(parseArgs([]).scope, 'project');
+  assert.throws(() => parseArgs(['--scope', 'other']), /--scope must/);
+  assert.throws(() => installedVersion(root, null, 'user'), /requires --platform/);
+  await assert.rejects(updateProject({ root, scope: 'user', platform: null }), /requires --platform/);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
 
 test('version identifies package and tagged installs and check compares latest stable release', async t => {
   const root = fixture(t);

@@ -27,7 +27,7 @@ This is an invocation example, not a demonstrated result. Bring an existing scre
 
 ## Quick start
 
-Use an AI coding environment that supports skills. Project installation for Claude Code and oh-my-pi requires **Node.js 22+ and npm**. Python 3 is needed only for the optional task/context helper, not for copying skills.
+Use an AI coding environment that supports skills. Installation for Claude Code and oh-my-pi requires **Node.js 22+ and npm**. Python 3 is needed only for the optional task/context helper, not for copying skills.
 
 ### 1. Set up the local command
 
@@ -45,9 +45,30 @@ npm install -g ./yhostack
 
 To avoid global installation, replace `yhostack` below with `node ./yhostack/cli.cjs` and run from that parent directory.
 
-### 2. Choose your environment
+### 2. Choose the install location and Agent
 
-Replace the example path with an **existing project directory**. Preview the file scope first, then apply it with `--apply`.
+Run in a terminal:
+
+```sh
+yhostack init
+```
+
+Choose the **current working directory (project scope)** or **Agent user root (across projects)**, then **Claude Code, oh-my-pi (OMP), or both**. The installer shows every target directory and file before asking for confirmation. Declining or cancelling writes nothing.
+
+Explicit flags are also supported. Project directories must already exist; user roots can be created by the installer. Explicit commands preview by default; add `--apply` to install.
+
+#### Agent user roots (across projects)
+
+```sh
+yhostack init --scope user --platform claude,omp
+yhostack init --scope user --platform claude,omp --apply
+```
+
+For one Agent, replace `claude,omp` with `claude` or `omp`. Non-interactive user installation requires an explicit Agent.
+
+- Claude Code defaults to [`~/.claude/`](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope), respecting `CLAUDE_CONFIG_DIR`.
+- OMP defaults to [`~/.omp/agent/`](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md), respecting `PI_CONFIG_DIR`, default-profile `PI_CODING_AGENT_DIR`, and `OMP_PROFILE` (with `PI_PROFILE` fallback).
+- `--scope user --platform omp --root "C:/agent-config"` writes skills, commands, and roles directly under that Agent root, without nesting `.omp/`. A custom user `--root` accepts one Agent at a time; the installer does not configure the Agent to discover that custom directory.
 
 #### Claude Code
 
@@ -56,7 +77,7 @@ yhostack init --root "C:/projects/my-app"
 yhostack init --root "C:/projects/my-app" --apply
 ```
 
-Skills and optional agent roles go into the project's `.claude/` directory.
+Skills and optional agent roles go into the project's `.claude/` directory. `--scope project` makes the scope explicit; omitting `--root` uses the current working directory.
 
 #### oh-my-pi
 
@@ -87,7 +108,7 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 Open a new session in the target project and enter `/yhostack` with your request. You do not need to memorize specialist skill names.
 
-**Installation boundaries:** Claude Code / OMP installation does not change project settings, root guidance, or task data. It includes the coordinator, seven focused skills, the on-demand README guide, the helper, and three optional roles; `--no-agents` skips roles. Identical files are kept; differing files or linked paths stop installation. Use the update command for upgrades. Disk or permission failures may leave partial files; do not modify the destination concurrently.
+**Installation boundaries:** Neither project nor user installation changes settings, root guidance, or task data. Both include the coordinator, seven focused skills, the on-demand README guide, the helper, and three optional roles; `--no-agents` skips roles. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting both Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
 
 ## How it works
 
@@ -132,7 +153,7 @@ Before specialized work, inspect available project and harness skills. Load only
 ## Updates and maintenance
 
 <details>
-<summary><strong>Update Claude Code / OMP project files</strong></summary>
+<summary><strong>Update Claude Code / OMP project or user files</strong></summary>
 
 With the local command installed, inspect the CLI and project versions, then compare against GitHub's latest stable release:
 
@@ -150,12 +171,23 @@ yhostack update --root "C:/projects/my-app" --dry-run
 yhostack update --root "C:/projects/my-app"
 ```
 
-For OMP, add `--platform omp`. If no stable release exists, the default update stops; use `--ref <branch-or-tag>` to explicitly select a development branch or tag. Pi packages remain managed by Pi with `pi update`.
+For OMP project commands, add `--platform omp`. User installations require the same scope and one explicit Agent:
+
+```sh
+yhostack version --scope user --platform omp
+yhostack check --scope user --platform omp
+yhostack update --scope user --platform omp --dry-run
+yhostack update --scope user --platform omp
+```
+
+Keep the same `--root` for a custom Agent directory. Check and update each Agent separately; user installations are not written back into a project. If no stable release exists, the default update stops; use `--ref <branch-or-tag>` to explicitly choose a development branch or another tag. Pi packages remain managed by Pi; use `pi update`.
 
 Local edits are preserved by default. Add `--overwrite` only when replacement is intended; existing files are backed up first:
 
 - Claude Code: `.claude/skills/yhostack/.update-backups/`
 - OMP: `.omp/.update-backups/`
+
+User-scope backups use the same relative layout directly inside the selected Agent root (`skills/yhostack/.update-backups/` for Claude Code, `.update-backups/` for OMP).
 
 On older installs without hashes, differences are conservatively treated as local edits. Updates do not change project settings, root guidance, or task data.
 

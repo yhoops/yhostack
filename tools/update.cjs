@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { getAssets } = require('./assets.cjs');
+const { getAssets, resolveRoot } = require('./assets.cjs');
 
 const REPOSITORY = 'yhoops/yhostack';
 const MANIFEST_PATH = '.claude/skills/yhostack/.yhostack-install.json';
@@ -30,11 +30,13 @@ function compareVersions(left, right) {
   return 0;
 }
 
-function installedVersion(rootArg = process.cwd(), platform) {
-  const root = fs.realpathSync(path.resolve(rootArg));
+function installedVersion(rootArg, platform, scope = 'project') {
+  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude or omp.');
+  const rootPath = resolveRoot(platform || 'claude', scope, rootArg);
+  const root = scope === 'user' && !fs.existsSync(rootPath) ? rootPath : fs.realpathSync(rootPath);
   const platforms = platform ? [platform] : Object.keys(MANIFEST_PATHS);
   const installed = platforms
-    .map(name => ({ platform: name, manifest: readManifest(root, manifestPathFor(name)) }))
+    .map(name => ({ platform: name, manifest: readManifest(root, manifestPathFor(name, scope)) }))
     .filter(item => item.manifest);
   if (installed.length > 1) {
     throw new Error('Both Claude Code and OMP installations were found; select one with --platform.');
@@ -73,8 +75,8 @@ async function latestRelease({ fetchImpl = globalThis.fetch, apiBase = 'https://
   return { tag: release.tag_name, version: release.tag_name };
 }
 
-async function checkProject({ root = process.cwd(), platform, fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
-  const local = installedVersion(root, platform);
+async function checkProject({ root, platform, scope = 'project', fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
+  const local = installedVersion(root, platform, scope);
   const release = await latestRelease({ fetchImpl, apiBase });
   if (!release) return { local, latest: null, status: 'no-release' };
   if (!local.installed) return { local, latest: release, status: 'not-installed' };
@@ -115,10 +117,11 @@ function inspectPath(root, relative, finalType = 'file') {
   return current;
 }
 
-function manifestPathFor(platform) {
+function manifestPathFor(platform, scope = 'project') {
   const manifestPath = MANIFEST_PATHS[platform];
   if (!manifestPath) throw new Error(`Unsupported platform: ${platform}`);
-  return manifestPath;
+  if (!['project', 'user'].includes(scope)) throw new Error(`Unsupported scope: ${scope}`);
+  return scope === 'user' ? manifestPath.replace(/^\.(claude|omp)\//, '') : manifestPath;
 }
 
 function readManifest(root, manifestPath) {
@@ -215,11 +218,11 @@ function makePlan(root, remoteFiles, previous, overwrite) {
   return plan;
 }
 
-function backupReplacements(root, replacements, platform) {
+function backupReplacements(root, replacements, platform, scope) {
   if (replacements.length === 0) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupRoot = platform === 'omp' ? '.omp/.update-backups' : '.claude/skills/yhostack/.update-backups';
-  const managedRoot = platform === 'omp' ? '.omp/' : '.claude/';
+  const managedRoot = scope === 'user' ? '' : platform === 'omp' ? '.omp/' : '.claude/';
+  const backupRoot = `${managedRoot}${platform === 'omp' ? '.update-backups' : 'skills/yhostack/.update-backups'}`;
   const backupRelative = `${backupRoot}/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
   inspectPath(root, backupRelative, 'directory');
   for (const file of replacements) {
@@ -238,17 +241,19 @@ function backupReplacements(root, replacements, platform) {
 }
 
 async function updateProject({
-  root: rootArg = process.cwd(),
+  root: rootArg,
   ref = null,
   apply = false,
   overwrite = false,
   platform = 'claude',
+  scope = 'project',
   fetchImpl = globalThis.fetch,
   apiBase = 'https://api.github.com',
   rawBase = `https://raw.githubusercontent.com/${REPOSITORY}`,
 } = {}) {
-  const root = fs.realpathSync(path.resolve(rootArg));
-  if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
+  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude or omp.');
+  const root = fs.realpathSync(resolveRoot(platform || 'claude', scope, rootArg));
+  if (!fs.statSync(root).isDirectory()) throw new Error(`Not an installation directory: ${root}`);
   if (!platform) platform = installedVersion(root).platform;
   if (platform === 'unknown') throw new Error('No Claude Code or OMP installation manifest found; install yhostack first.');
   if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
@@ -258,10 +263,10 @@ async function updateProject({
   if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.split('/').includes('..')) {
     throw new Error(`Invalid GitHub ref: ${ref}`);
   }
-  const manifestPath = manifestPathFor(platform);
+  const manifestPath = manifestPathFor(platform, scope);
   const previous = readManifest(root, manifestPath);
-  const allAssets = getAssets(true, platform);
-  const baseAssets = getAssets(false, platform);
+  const allAssets = getAssets(true, platform, scope);
+  const baseAssets = getAssets(false, platform, scope);
   const baseDestinations = new Set(baseAssets.map(asset => asset.destination));
   const roleAssets = allAssets.filter(asset => !baseDestinations.has(asset.destination));
   const assets = [
@@ -294,7 +299,7 @@ async function updateProject({
     }
   }
 
-  summary.backup = backupReplacements(root, plan.replace, platform);
+  summary.backup = backupReplacements(root, plan.replace, platform, scope);
   const nextFiles = { ...(previous?.files || {}) };
   for (const file of plan.unchanged) nextFiles[file.destination] = sha256(file.content);
   for (const file of writes) {
@@ -314,7 +319,7 @@ async function updateProject({
 }
 
 function parseArgs(args) {
-  const options = { root: process.cwd(), ref: null, platform: null, apply: true, overwrite: false, dryRun: false };
+  const options = { root: null, ref: null, platform: null, scope: 'project', apply: true, overwrite: false, dryRun: false };
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
@@ -323,6 +328,11 @@ function parseArgs(args) {
     if (flag === '--apply') options.apply = true;
     else if (flag === '--dry-run') { options.apply = false; options.dryRun = true; }
     else if (flag === '--overwrite') options.overwrite = true;
+    else if (flag === '--scope') {
+      const value = args[++i];
+      if (!['project', 'user'].includes(value)) throw new Error('--scope must be project or user');
+      options.scope = value;
+    }
     else if (flag === '--platform') {
       const value = args[++i];
       if (!['claude', 'omp'].includes(value)) throw new Error('--platform must be claude or omp');
@@ -345,9 +355,10 @@ function parseArgs(args) {
 async function runUpdateCommand(args) {
   const options = parseArgs(args);
   if (options.help) {
-    console.log(`Usage: yhostack update [--platform <claude|omp>] [--root <project>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
+    console.log(`Usage: yhostack update [--scope <project|user>] [--platform <claude|omp>] [--root <directory>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
 
-Updates managed project files from the latest stable GitHub release. Use --ref to select another branch or tag.
+Updates managed installation files from the latest stable GitHub release. User scope requires --platform.
+Use --ref to select another branch or tag.
 Locally modified files are preserved unless --overwrite is supplied; overwritten files are backed up.
 Use --dry-run to preview without writing.`);
     return;

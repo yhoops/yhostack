@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { getAssets } = require('./assets.cjs');
+const { installedVersion, manifestPathFor, sha256 } = require('./update.cjs');
 const source = path.resolve(__dirname, '..');
 
 function fixture(t) {
@@ -14,6 +16,140 @@ function fixture(t) {
     [path.join(source, 'cli.cjs'), 'init', '--root', root, ...args], { encoding: 'utf8' });
   return { root, run };
 }
+
+function isolatedUserRun(root, ...args) {
+  return spawnSync(process.execPath, [path.join(source, 'cli.cjs'), ...args], {
+    encoding: 'utf8', cwd: root,
+    env: {
+      ...process.env,
+      CLAUDE_CONFIG_DIR: path.join(root, 'Claude user'),
+      PI_CONFIG_DIR: path.join(root, 'OMP user'),
+      PI_CODING_AGENT_DIR: '', OMP_PROFILE: '', PI_PROFILE: '',
+    },
+  });
+}
+
+for (const platform of ['claude', 'omp']) {
+  test(`user scope ${platform} previews without creating directories and installs at the Agent root`, t => {
+    const { root } = fixture(t);
+    const target = path.join(root, 'new user root');
+    const args = ['init', '--scope', 'user', '--platform', platform, '--root', target];
+    let result = isolatedUserRun(root, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Preview/);
+    assert.equal(fs.existsSync(target), false);
+    result = isolatedUserRun(root, ...args, '--apply');
+    assert.equal(result.status, 0, result.stderr);
+    for (const asset of getAssets(true, platform, 'user')) {
+      assert.deepEqual(fs.readFileSync(path.join(target, asset.destination)), fs.readFileSync(path.join(source, asset.source)));
+    }
+    assert.equal(fs.existsSync(path.join(target, `.${platform === 'claude' ? 'claude' : 'omp'}`)), false);
+    const manifest = JSON.parse(fs.readFileSync(path.join(target, manifestPathFor(platform, 'user')), 'utf8'));
+    for (const asset of getAssets(true, platform, 'user')) {
+      assert.equal(manifest.files[asset.destination], sha256(fs.readFileSync(path.join(target, asset.destination))));
+    }
+    assert.equal(installedVersion(target, platform, 'user').version, `v${require('../package.json').version}`);
+    const repeated = isolatedUserRun(root, ...args, '--apply');
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.doesNotMatch(repeated.stdout, /^Add /m);
+  });
+}
+
+test('user scope selects both default Agent roots and leaves the working directory unconfigured', t => {
+  const { root } = fixture(t);
+  const result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'claude,omp', '--apply');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(root, 'Claude user/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/commands/yhostack.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.claude')), false);
+  assert.equal(fs.existsSync(path.join(root, '.omp')), false);
+  for (const platform of ['claude', 'omp']) {
+    const version = isolatedUserRun(root, 'version', '--scope', 'user', '--platform', platform);
+    assert.equal(version.status, 0, version.stderr);
+    assert.match(version.stdout, new RegExp(`User: v${require('../package.json').version.replaceAll('.', '\\.')}`));
+  }
+});
+
+test('project scope can select both Agents using the current working directory', t => {
+  const { root } = fixture(t);
+  const result = isolatedUserRun(root, 'init', '--scope', 'project', '--platform', 'claude,omp', '--apply');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(root, '.claude/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.omp/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, 'Claude user')), false);
+  assert.equal(fs.existsSync(path.join(root, 'OMP user')), false);
+});
+
+test('a conflict in the second selected Agent prevents writes to the first', t => {
+  const { root } = fixture(t);
+  const conflict = path.join(root, 'OMP user/agent/agents/yhostack-reviewer.md');
+  fs.mkdirSync(path.dirname(conflict), { recursive: true });
+  fs.writeFileSync(conflict, 'user content');
+  const result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'claude,omp', '--apply');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Existing file differs/);
+  assert.equal(fs.existsSync(path.join(root, 'Claude user')), false);
+  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/skills')), false);
+  assert.equal(fs.readFileSync(conflict, 'utf8'), 'user content');
+});
+
+test('user scope refuses linked roots and blocked manifests before writing', t => {
+  const { root } = fixture(t);
+  const outside = path.join(root, 'outside');
+  const linked = path.join(root, 'linked');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  let result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'omp', '--root', linked, '--apply');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Refusing linked path/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+  const target = path.join(root, 'blocked');
+  fs.mkdirSync(path.join(target, '.yhostack-install.json'), { recursive: true });
+  result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'omp', '--root', target, '--apply');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected regular file/);
+  assert.deepEqual(fs.readdirSync(target), ['.yhostack-install.json']);
+});
+
+test('invalid scope and ambiguous user targets do not write files', t => {
+  const { root } = fixture(t);
+  for (const args of [
+    ['--scope', 'invalid'], ['--scope'], ['--scope', 'user'],
+    ['--scope', 'user', '--platform', 'claude,claude'],
+    ['--scope', 'user', '--platform', 'claude,omp', '--root', root],
+  ]) {
+    const result = isolatedUserRun(root, 'init', ...args, '--apply');
+    assert.equal(result.status, 1, result.stdout);
+    assert.deepEqual(fs.readdirSync(root), []);
+  }
+});
+
+test('adding optional roles to a user install updates their managed hashes', t => {
+  const { root } = fixture(t);
+  const args = ['init', '--scope', 'user', '--platform', 'omp', '--apply'];
+  assert.equal(isolatedUserRun(root, ...args, '--no-agents').status, 0);
+  const target = path.join(root, 'OMP user/agent');
+  assert.equal(fs.existsSync(path.join(target, 'agents')), false);
+  const result = isolatedUserRun(root, ...args);
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(fs.readFileSync(path.join(target, '.yhostack-install.json'), 'utf8'));
+  assert.equal(manifest.files['agents/yhostack-reviewer.md'], sha256(fs.readFileSync(path.join(target, 'agents/yhostack-reviewer.md'))));
+});
+
+test('user roots honor OMP default overrides and named profile precedence', t => {
+  const { root } = fixture(t);
+  const args = [path.join(source, 'cli.cjs'), 'init', '--scope', 'user', '--platform', 'omp', '--apply'];
+  const env = { ...process.env, PI_CONFIG_DIR: path.join(root, 'config'), PI_CODING_AGENT_DIR: path.join(root, 'override'), OMP_PROFILE: '', PI_PROFILE: 'legacy' };
+  let result = spawnSync(process.execPath, args, { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(root, 'override/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, 'config')), false);
+  result = spawnSync(process.execPath, args, { env: { ...env, OMP_PROFILE: 'work' }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(root, 'config/profiles/work/agent/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, 'config/agent')), false);
+});
 
 test('preview is read-only', t => {
   const { root, run } = fixture(t);

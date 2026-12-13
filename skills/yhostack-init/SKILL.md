@@ -7,18 +7,20 @@ description: Initialize yhostack safely in a project and route future work to on
 
 This skill covers three separate operations:
 
-- `yhostack init` installs the skills and optional agent role prompts into a Claude Code or oh-my-pi project. Use `--platform claude` (the default) or `--platform omp`.
-- `yhostack update` fetches a pinned GitHub commit and updates the selected installed project files. Preview first; only `--apply` writes. User-modified files are preserved unless `--overwrite` is explicit.
+- `yhostack init` installs skills and optional roles into a project (`--scope project`, the default) or an Agent user root (`--scope user`). In a terminal, bare `init` asks for scope and Claude Code, OMP, or both. Explicit `--platform claude,omp` selects both; user scope in scripts requires an explicit platform.
+- `yhostack update` fetches a pinned GitHub commit and updates the selected installation. Use the same `--scope`, one `--platform`, and any custom `--root`; preview with `--dry-run` first. Update applies by default. User-modified files are preserved unless `--overwrite` is explicit.
 - The bundled `tools/yhostack.py` helper optionally creates yhostack's project context/task configuration. It uses only Python's standard library and is not the skills installer.
 
-## Install skills into a project
+## Install skills into a project or Agent user root
 
-1. Confirm the target project root and inspect the destination for the selected platform (`.claude/skills/yhostack` and `.claude/agents/yhostack-*`, or `.omp/skills/yhostack` and `.omp/agents/yhostack-*`).
-2. Run `yhostack init --platform <claude|omp> --root <project>` first. This is a preview and makes no changes.
-3. If the user asked to install the skills, apply the same plan with `--apply`. The installer includes the main entry, seven focused skills, and agent roles unless `--no-agents` is selected. It does not edit project settings, root guidance, or task data. Identical files are kept; differing destination files are refused, not overwritten.
+1. Confirm scope and selected Agent(s). Project scope uses the current working directory or an existing `--root`, with `.claude/` or `.omp/` assets. User scope defaults to `~/.claude/` (respecting `CLAUDE_CONFIG_DIR`) or `~/.omp/agent/` (respecting OMP config root, profile, and default-profile agent-directory overrides).
+2. Preview with `yhostack init --scope <project|user> --platform <claude|omp|claude,omp>`. For a custom project directory, add `--root <project>`. For a custom user root, select one Agent and add `--root <agent-directory>`; assets go directly under it. The Agent must already be configured to discover a custom directory; the installer does not change its settings. Preview creates no directories.
+3. If installation is authorized, add `--apply` to the same command, or confirm the interactive preview. The installer includes the main entry, seven focused skills, and agent roles unless `--no-agents` is selected. It does not edit settings, root guidance, or task data. Identical files are kept; differing files, invalid manifests, and linked paths are refused before any selected target is written.
 4. If a destination conflicts, explain the affected path and ask for the appropriate resolution. Do not remove or overwrite the user's file to force installation.
 
-For OMP, skills are installed under `.omp/skills/`, the `/yhostack` command under `.omp/commands/`, delegates under `.omp/agents/`, and the Python helper under `.omp/yhostack/tools/yhostack.py`. OMP discovers these natively; no extension code or settings edit is needed.
+For OMP project scope, skills go under `.omp/skills/`, the `/yhostack` command under `.omp/commands/`, delegates under `.omp/agents/`, and the helper under `.omp/yhostack/tools/yhostack.py`. User scope uses `skills/`, `commands/`, `agents/`, and `yhostack/tools/yhostack.py` directly under the selected Agent root. Claude Code user scope similarly drops the project's `.claude/` prefix. No extension code or settings edit is needed for the default native roots.
+
+Use `version`, `check`, and `update` with `--scope user --platform <claude|omp>` to maintain user installations; pass the same `--root` for custom roots. Maintain each Agent separately.
 
 ## Optional project context/task setup
 

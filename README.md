@@ -27,7 +27,7 @@
 
 ## 快速开始
 
-需要支持技能加载的 AI 编程环境。Claude Code 与 oh-my-pi 的项目安装使用 **Node.js 22+ 和 npm**；Python 3 只用于可选的任务与上下文辅助工具，不是复制技能的前提。
+需要支持技能加载的 AI 编程环境。Claude Code 与 oh-my-pi 安装使用 **Node.js 22+ 和 npm**；Python 3 只用于可选的任务与上下文辅助工具，不是复制技能的前提。
 
 ### 1. 准备本地命令
 
@@ -45,9 +45,30 @@ npm install -g ./yhostack
 
 不想全局安装，可用 `node ./yhostack/cli.cjs` 替代下文的 `yhostack`，并从该上一级目录执行。
 
-### 2. 选择你的环境
+### 2. 选择安装位置和 Agent
 
-把示例路径替换为**已存在的项目目录**。安装先预览，确认文件范围后再加 `--apply`。
+在终端运行：
+
+```sh
+yhostack init
+```
+
+依次选择**当前工作目录（项目级）**或 **Agent 根目录（用户级，跨项目）**，再选择 **Claude Code、oh-my-pi（OMP）或两者**。安装器展示每个目标目录和文件列表，确认后才写入；拒绝确认或取消不会写文件。
+
+也可以直接传参数。项目目录必须已存在；用户级目录可以由安装器创建。参数命令默认只预览，加 `--apply` 才安装。
+
+#### Agent 根目录（跨项目）
+
+```sh
+yhostack init --scope user --platform claude,omp
+yhostack init --scope user --platform claude,omp --apply
+```
+
+只装一个 Agent 时，将 `claude,omp` 换成 `claude` 或 `omp`。非交互式用户级安装必须明确指定 Agent。
+
+- Claude Code 默认安装到 [`~/.claude/`](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope)，遵循 `CLAUDE_CONFIG_DIR`。
+- OMP 默认安装到 [`~/.omp/agent/`](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md)，遵循 `PI_CONFIG_DIR`、默认配置下的 `PI_CODING_AGENT_DIR` 和 `OMP_PROFILE`（兼容 `PI_PROFILE`）。
+- `--scope user --platform omp --root "C:/agent-config"` 将技能、命令和角色直接写到指定 Agent 根目录，不再嵌套 `.omp/`。自定义 `--root` 每次只能选择一个 Agent；安装器不会修改 Agent 配置来启用这个自定义目录。
 
 #### Claude Code
 
@@ -56,7 +77,7 @@ yhostack init --root "C:/projects/my-app"
 yhostack init --root "C:/projects/my-app" --apply
 ```
 
-技能与可选助手角色安装到项目的 `.claude/`。
+技能与可选助手角色安装到项目的 `.claude/`。`--scope project` 可显式指定项目级；省略 `--root` 则使用当前工作目录。
 
 #### oh-my-pi
 
@@ -87,7 +108,7 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 安装后，在目标项目开启新会话，输入 `/yhostack` 和你的需求。无需先记住专项技能名称。
 
-**安装边界：** Claude Code / OMP 安装不修改项目设置、根目录指导文件或任务数据；默认包含总入口、七个专项技能、按需 README 指南、辅助工具与三个助手角色，`--no-agents` 可跳过角色。相同文件保留，不同内容的同名文件或链接路径会使安装停止；升级请用更新命令。磁盘或权限错误可能留下部分文件，安装时不要并发修改目标目录。
+**安装边界：** Claude Code / OMP 的项目级与用户级安装都不修改设置、根目录指导文件或任务数据；默认包含总入口、七个专项技能、按需 README 指南、辅助工具与三个助手角色，`--no-agents` 可跳过角色。相同文件保留，不同内容的同名文件、无效安装清单或链接路径会使安装停止；选择两者时先检查所有目标，任何目标冲突都不写入。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
 
 ## 工作方式
 
@@ -132,7 +153,7 @@ README 同样兼顾表达和维护：先使用适用专项技能；没有时读�
 ## 更新与维护
 
 <details>
-<summary><strong>更新 Claude Code / OMP 项目文件</strong></summary>
+<summary><strong>更新 Claude Code / OMP 项目级或用户级文件</strong></summary>
 
 先查看本地 CLI 和项目安装版本，再检查 GitHub 最新稳定版：
 
@@ -150,12 +171,23 @@ yhostack update --root "C:/projects/my-app" --dry-run
 yhostack update --root "C:/projects/my-app"
 ```
 
-OMP 命令加 `--platform omp`。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
+OMP 项目命令加 `--platform omp`。用户级安装使用相同范围和一个明确的 Agent；例如：
+
+```sh
+yhostack version --scope user --platform omp
+yhostack check --scope user --platform omp
+yhostack update --scope user --platform omp --dry-run
+yhostack update --scope user --platform omp
+```
+
+自定义 Agent 根目录时继续传相同的 `--root`。两种 Agent 分别查询和更新，不把用户级安装写回项目目录。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
 
 本地修改默认保留；只有明确要替换时才加 `--overwrite`，替换前备份到：
 
 - Claude Code：`.claude/skills/yhostack/.update-backups/`
 - OMP：`.omp/.update-backups/`
+
+用户级备份使用相同相对布局，直接位于选中的 Agent 根目录下（Claude Code 的 `skills/yhostack/.update-backups/`、OMP 的 `.update-backups/`）。
 
 旧安装没有哈希记录时，差异保守地视为本地修改。更新不改项目设置、根指导或任务数据。
 
