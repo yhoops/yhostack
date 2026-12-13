@@ -23,8 +23,14 @@ First reconstruct current state from the user's latest request, repository, acti
 2. **Discover:** use `yhostack-discover` for open product decisions; confirm the goal and constraints first for complex or unclear requests. Otherwise skip.
 3. **Design:** research a material technical choice or compare a UI prototype only if that decision is unsettled. Reuse existing project skills.
 4. **Implement:** make a coherent, root-cause change that addresses the agreed behavior.
-5. **Verify:** run the check that can establish the user-visible result; if it fails, diagnose and continue rather than declaring done.
+5. **Verify:** check each user-visible acceptance condition with evidence that exercises the relevant path; if a check fails, diagnose and continue rather than declaring done.
 6. **Preserve and finish:** update the existing task record and durable knowledge only when needed, then report evidence and remaining limitations. For substantial work, treat the task record as a compact recovery checkpoint, update it at meaningful boundaries, and archive it at completion after extracting only durable lessons.
+
+### Close the acceptance loop
+
+Before implementation, state a short set of observable outcomes for the requested change. Include success and, when relevant, conflict/error and recovery behavior. Each outcome needs a matching proof: a focused test, a command through the public entry point, or observation of the actual interface. Reuse the user's wording where possible; do not turn this into a separate artifact for small tasks.
+
+At delivery, map each outcome to its evidence and name any gap. A green unit test is not proof of a user-visible path when it bypasses that path. Choose the narrowest real-path check that distinguishes the risk; use an isolated target when exercising the real path could change user data. For environment-sensitive behavior, inspect the actual configured target before treating a fixture as representative. Keep the full suite and extra checks out unless they cover a distinct risk.
 
 At any phase, if the user changes the goal or surfaces new evidence, re-evaluate scope and route from the current state. Do not repeat settled discovery or rewrite task artifacts just to follow a fixed ceremony. Ask the user only for decisions they own; for reversible technical details, investigate and recommend. Manage delegates like a project lead: assign independent work with one owner per write area, explicit outcomes, evidence requirements, and a lightweight checkpoint when it changes the plan. Resolve dependencies before dispatch, reassign around blockers, synthesize only decision-relevant progress, integrate completed work, and verify the whole outcome. On resume after an interruption, verify the checkpoint against the actual branch, diff, artifacts, and relevant checks before continuing. Do not turn coordination into status theater or require a worker for every task.
 
