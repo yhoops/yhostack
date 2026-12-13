@@ -93,6 +93,11 @@ test('packed npm package installs a working command with all bundled assets', t 
   const packed = npm('pack', source, '--pack-destination', root, '--ignore-scripts', '--json');
   assert.equal(packed.status, 0, packed.stderr);
   const metadata = JSON.parse(packed.stdout)[0];
+  const packedPaths = new Set(metadata.files.map(file => file.path));
+  assert.equal(packedPaths.has('README.md'), true);
+  assert.equal(packedPaths.has('README-en.md'), true);
+  assert.match(fs.readFileSync(path.join(source, 'README.md'), 'utf8'), /简体中文（默认）.*README-en\.md/);
+  assert.match(fs.readFileSync(path.join(source, 'README-en.md'), 'utf8'), /简体中文（默认）.*README\.md/);
   assert.equal(metadata.files.some(file => file.path.startsWith('.git/')), false);
   const prefix = path.join(root, 'installed');
   const installed = npm('install', '--global', '--prefix', prefix, '--offline',

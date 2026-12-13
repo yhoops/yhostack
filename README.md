@@ -1,136 +1,184 @@
 # yhostack
 
-A personal engineering skill pack for turning an idea into a useful, production-ready result without requiring the user to speak like an engineer or letting project documentation become a second, conflicting codebase.
+**简体中文（默认）** | [English](README-en.md)
 
-The pack uses a small router and focused skills. Copy the proven process that fits the task, not every skill and automation from every source repository.
+一套面向个人开发者的工程技能包，帮助你把灵光一闪的想法，逐步变成真正有用、可以投入生产的软件。你不需要先会描述技术方案或说程序员黑话。你负责告诉 AI 想解决什么问题、希望用户得到什么体验；AI 负责调查代码库、研究技术、实现和验证。
 
-## Skills
+它不是把三套技能包原样堆在一起，而是从 pstack、Matt Pocock 的 skills 和 Trellis 中挑选适合你的做法，再按你的偏好改造。目标可以大胆，验收必须客观；复杂工作由主 Agent 负责组织，合适时委派实现，并以实测结果而不是自我评价判断是否完成。
 
-| Skill | Use it for | Main adaptation |
+## 从哪里开始
+
+**`/yhostack` 是唯一总入口。** 无论你是在刚有想法、正在澄清需求、已经开始写代码、测试失败，还是隔了一段时间回来继续，都可以调用它。它会先检查当前项目、任务记录、代码改动和实际验证结果，判断下一步应该做什么，而不是每次都从头开始。
+
+Claude 也可以根据任务相关性自动调用这个技能；如果想明确启动或重新对齐工作，直接输入 `/yhostack`。小而明确的改动不必走完整流程，直接提出需求即可。
+
+主 Agent 的定位是项目经理式的中枢，而不是旁观者，也不是凡事亲自写代码的唯一执行者。它负责理解目标、安排顺序、拆分独立工作、分配负责人、跟踪依赖和阻塞、处理需要你决定的问题、整合结果并对最终验收负责。具体实现优先交给边界清晰的 implementer；小改动、紧耦合工作、探索性原型，或当前环境没有可用代理时，主 Agent 可以直接实现。
+
+沟通时区分对象：**对你**，先讲会带来什么变化、你会看到什么，避免没解释的程序员术语；**代理之间**，使用准确的工程术语，明确文件、接口、数据结构、命令和测试结果，不能为了通俗而说模糊。主 Agent 负责把代理的技术结论翻译成你能据此做决定的话，同时保留必要证据。
+
+## 技能清单
+
+| 技能 | 适用场景 | 作用 |
 |---|---|---|
-| [`yhostack`](./SKILL.md) | Default entry point for non-trivial product or engineering work | Routes to a focused workflow and scales rigor to the task. |
-| [`yhostack-discover`](./skills/yhostack-discover/SKILL.md) | Turning an idea or unclear feature into a testable MVP | Anchored, branching grill with jargon translated into user-visible choices. Repository facts and technical research are the agent's job. |
-| [`yhostack-prototype`](./skills/yhostack-prototype/SKILL.md) | Comparing uncertain UI or interaction choices | Uses existing frontend skills first, then a user-reviewable `design.md` and one HTML comparison demo when the direction is unsettled. |
-| [`yhostack-verify`](./skills/yhostack-verify/SKILL.md) | Bugs, performance claims, and risky behavior changes | Combines red-capable reproduction, measured baselines, behavioral tests, and honest after-checks. |
-| [`yhostack-init`](./skills/yhostack-init/SKILL.md) | Setting up a project and finding relevant guidance | Previews changes, preserves existing files, and selects scoped guidance by target paths. |
-| [`yhostack-task`](./skills/yhostack-task/SKILL.md) | Long tasks, interruptions, and cross-session continuation | Updates one compact recovery record at meaningful boundaries, verifies state on resume, and archives it on completion. |
-| [`yhostack-knowledge`](./skills/yhostack-knowledge/SKILL.md) | Deciding what knowledge to preserve and where | Uses executable sources first and scoped documents only for knowledge code cannot carry. Includes a large-repository policy. |
-| [`yhostack-architecture`](./skills/yhostack-architecture/SKILL.md) | Finding evidence-based ways to make a codebase easier to change | Adapts codebase architecture reviews into concrete opportunities with evidence, cost, and a way to verify improvement. |
+| [`yhostack`](./SKILL.md) | 任何阶段的产品或工程任务 | 总入口。识别当前阶段，选择下一步，不重复已经完成的工作。 |
+| [`yhostack-discover`](./skills/yhostack-discover/SKILL.md) | 有想法，但不确定具体要做什么 | 从原始想法出发建立决策树，一次问一个关键问题，逐步收敛为可实现、可验收的 MVP。 |
+| [`yhostack-prototype`](./skills/yhostack-prototype/SKILL.md) | 页面或交互方向还没定 | 先寻找并使用项目里已有的前端设计技能；没有明确方向时，再准备可比较的设计选项和 HTML 演示，由你判断什么好看、好用。 |
+| [`yhostack-verify`](./skills/yhostack-verify/SKILL.md) | 修 Bug、优化性能、验证重要行为 | 先复现问题、必要时记录基线，再修改并用实际运行结果验证。 |
+| [`yhostack-init`](./skills/yhostack-init/SKILL.md) | 把 yhostack 接入项目、寻找适用的局部规范 | 先预览、后应用；根据目标代码路径找到相关的项目指导文件。 |
+| [`yhostack-task`](./skills/yhostack-task/SKILL.md) | 工作量较大、可能中断或需要跨会话继续的任务 | 在关键恢复点更新一份任务记录；中断后核验真实工作区再继续，完成后归档。 |
+| [`yhostack-knowledge`](./skills/yhostack-knowledge/SKILL.md) | 判断某个经验是否应该留下 | 优先把约束放进架构、类型、测试和工具；只有代码无法表达的知识才写到有明确所有者的文档里。 |
+| [`yhostack-architecture`](./skills/yhostack-architecture/SKILL.md) | 项目越来越难理解或改动 | 从代码和实际变更中找证据，提出少量可验证的架构改进建议。 |
 
-Optional delegated roles live under [`agents/`](./agents/README.md). The lead coordinates and owns final acceptance; the implementer owns bounded code changes, while the researcher and reviewer remain read-only. Communication is audience-specific: the lead explains user impact without unexplained jargon, while delegates use precise engineering language for paths, interfaces, data shapes, commands, tests, and evidence. The lead translates technical findings for the user without losing their substance.
+专项技能按需加载。不是每个任务都需要完整流程，也不是每种工作都需要派代理。
 
-These skills are deliberately separate so the everyday entry point stays small. The supporting skills should be loaded only when the task calls for them.
+## Grill：把模糊想法问清楚，但不考用户黑话
 
-## How to use
+`yhostack-discover` 的核心是围绕你的想法进行有方向的追问，而不是让你先写完整需求或选择技术栈。
 
-Requires Node.js 22 or newer with npm. From the directory containing the `yhostack` checkout, install the local command:
+- AI 会记住你的原始目标，并检查每个新问题是否仍然服务于它，避免访谈跑题。
+- AI 一次只问一个会改变产品结果的关键问题；根据你的回答，再继续问依赖它的下一层问题。
+- AI 会自己查代码、读项目文档、调查技术事实，不把这些功课推给你。
+- 如果你说“页面太慢”“太乱”或“看起来像 AI 做的”，AI 会检查真实页面，并解释几种可能的含义和你能看到的实际差异，再请你指出哪一种更接近你的意思。
+- 技术词只作为方便记忆的标签，不会变成考试。例如“首屏加载”会解释为“打开页面后多久能看到主要内容”；“交互延迟”会解释为“点按钮或输入后多久有反应”。你可以学会这些词，但不必先学会它们才能让 AI 帮你。
+- 访谈在目标、最小可用范围、可观察的验收标准、明确不做的事和重要决定都清楚后结束。不会为了显得专业而无限追问。
+
+技术栈由 AI 根据项目现状、官方文档、生产维护情况、部署要求和贴近实际负载的证据来研究。只有当方案会改变你的成本、隐私、可靠性、设备支持或使用体验时，才把取舍交给你决定。
+
+## 大胆探索，客观验收
+
+给 implementer 的目标可以是妄想式的搜索方向，例如“看看代表性负载下能否大幅提速”“行为不变的前提下，是否能删除确实冗余的实现”“能否把这个已知 Bug 类转成属性测试”或“能否用类型/状态机表达隐含不变量，并找反例挑战它”。这不是性能承诺，也不是扩大范围的许可。
+
+每个大胆目标都要配可证伪的验收方法：优化前先复现并记录基线；修改后在同样的负载和环境下重复测量；报告原始数值、波动和限制。功能正确性用真实行为测试证明；形式化工具只有在能覆盖具体风险时才引入。第一版没有达到约定结果时，指出差距和根因，再尝试下一个有依据的方向；已满足验收后，不为追求“更极致”而无限迭代。
+
+修 Bug 或重构时不把“改动越少越好”当目标。允许在授权边界内重构，只要它能修复根因、减少长期误导，并用回归测试和真实行为证明没有破坏功能。能由架构、类型、测试、Lint 或 CI 防止的重复错误，优先修结构，不只是多写一条规则。
+
+## 前端设计与原型
+
+AI 不应该只凭自己的审美判断页面好不好看。做设计前，`yhostack` 会先查项目里是否已有前端或设计技能，并优先使用它们。如果是全新页面或大幅改版，而且风格尚未确定，才制作几种明显不同的设计方向和一个可切换比较的 HTML 演示，等你选择后再写正式页面。
+
+设计默认优先围绕用户的主要任务，并考虑渐进式披露。乐观 UI 只用于可以撤回或纠正的操作，而且要清楚显示处理中、成功、失败和恢复状态。
+
+## 安装到 Claude Code 项目
+
+先准备 Node.js 22 或更新版本，以及它附带的 npm。在包含 `yhostack` 文件夹的目录运行一次：
 
 ```powershell
 npm install -g ./yhostack
 ```
 
-Then select an existing project directory (quote paths containing spaces):
+以后就可以用 `yhostack` 命令安装到项目。把下面的路径换成你已有的项目目录：
 
 ```powershell
-yhostack init --root "C:/projects/my-app"          # preview; no writes
-yhostack init --root "C:/projects/my-app" --apply  # install
+yhostack init --root "C:/projects/my-app"
+yhostack init --root "C:/projects/my-app" --apply
 ```
 
-From inside the target project, `yhostack init --apply` uses the current directory. No global installation is required if you prefer `node ./yhostack/cli.cjs init --root "C:/projects/my-app" --apply` from the checkout's parent.
-
-The installer adds eight skills, the Python task/context helper, and three agent role prompts to the project's `.claude/` directory. Use `--no-agents` to skip roles. It does not edit settings, root guidance, or project task data. Identical files are kept; different existing files, symlinks/junctions within the destination tree, and invalid destination types stop installation before copying. It does not forcibly upgrade an older installation: compare and back up conflicting files, then deliberately move them aside before retrying. Do not modify the destination concurrently. An I/O failure can leave a partial installation; inspect the reported files and rerun to add missing files. This is not a transactional backup or update manager.
-
-Open a new project session after installation and use `/yhostack`. Python 3 is needed only for the context/task helper, not for copying the skills. This release installs into Claude Code projects only; it does not yet install a Pi-specific runtime.
-
-The npm package is currently local-only (`private: true`). The name `@yhoops/yhostack` is a proposed package name, not a claim of registry availability or ownership. Do not run registry installation examples until a release has actually been published. Publishing, licensing, and automatic upgrades are separate follow-up work.
-
-`/yhostack` is the single front door. Its skill is also model-invocable, so Claude can route to it when relevant; invoking it explicitly works at any phase. It reconstructs current state and chooses the next unmet phase rather than restarting. The router points to the relevant `/yhostack-*` skill. For a small, clear change, skip the ceremony and use the project's existing practices.
-
-The helper uses only Python's standard library. From the package checkout:
+第一条只展示将添加哪些文件；第二条才真正安装。如果已经在目标项目目录，直接运行 `yhostack init --apply` 即可。不想把命令安装到整台电脑，也可以在工程包的上一级目录运行：
 
 ```powershell
-python .\yhostack\tools\yhostack.py --root <project-path> init          # preview only
-python .\yhostack\tools\yhostack.py --root <project-path> init --apply  # create minimal config
-python .\yhostack\tools\yhostack.py --root <project-path> context src/billing/handler.py
-python .\yhostack\tools\yhostack.py --root <project-path> task new --slug export-report --title "Export report"
-python .\yhostack\tools\yhostack.py --root <project-path> task list
-python .\yhostack\tools\yhostack.py --root <project-path> task archive --slug export-report
+node ./yhostack/cli.cjs init --root "C:/projects/my-app" --apply
 ```
 
-`context` prints ancestor `AGENTS.md` / `CLAUDE.md`, always-on and matching path-scoped `.claude/rules`, plus configured project-guide paths for the agent to read. The `agents/` directory contains optional research and review role prompts, not mandatory workers. Claude Code loads its native `.claude/rules` itself; yhostack's extra context map is explicit discovery, not a custom hook. That is intentional for v1: hooks should automate deterministic lifecycle work, not guess product phase. Consider a small `SessionStart` hook later only if resuming active tasks becomes a repeated friction; consider path-triggered context automation only if real use shows the explicit command misses relevant guidance. `init --apply` adds `.yhostack/config.json` and task folders without writing root guidance. A local task record is only a fallback when the project has no suitable issue or task tracker.
+安装后，在该项目开启新会话，使用 `/yhostack`。
 
-Run the installer and package-command tests from the package root:
+- 安装内容：主入口、七个专项技能、任务辅助脚本、三个助手角色。加 `--no-agents` 可以不安装助手角色。
+- 不会改动你的项目设置、根目录说明或任务记录。安装技能不要求 Python；使用任务和上下文辅助脚本时才需要 Python 3。
+- 重复安装会保留相同文件；遇到内容不同的同名文件，会在复制前停止并指出位置，不强行覆盖。更新旧版时，需要先比较、备份，再由你决定移开哪些旧文件。
+- 为避免写到意外位置，安装目录中的链接或目录类型错误也会被拒绝。安装时不要同时修改目标目录；若遇到磁盘或权限错误，可能已有部分文件写入，检查后可再次运行补齐。
+- 当前支持安装到 Claude Code 项目，不代表已提供 Pi 专用安装。
+
+**目前可从本地工程包安装，尚未发布到公开的软件分发平台。** `@yhoops/yhostack` 只是暂定包名，并未确认可注册；发布前保持禁止公开发布的保护设置。公开发布、许可选择与自动更新需另行完成，不能把尚未上线的命令当成可用安装方式。
+
+## 项目初始化与工具
+
+工具只依赖 Python 标准库。初始化默认只预览，不写文件；加上 `--apply` 才会创建最小配置和任务目录。不会自动生成或覆盖根目录的 `AGENTS.md`、`CLAUDE.md` 或项目规范：
+
+```powershell
+python .\yhostack\tools\yhostack.py --root <项目路径> init
+python .\yhostack\tools\yhostack.py --root <项目路径> init --apply
+python .\yhostack\tools\yhostack.py --root <项目路径> context src/billing/handler.py
+python .\yhostack\tools\yhostack.py --root <项目路径> task new --slug export-report --title "导出报表"
+python .\yhostack\tools\yhostack.py --root <项目路径> task list
+python .\yhostack\tools\yhostack.py --root <项目路径> task archive --slug export-report
+```
+
+`context` 会列出目标路径适用的根级和目录级 `AGENTS.md` / `CLAUDE.md`、Claude Code 的常驻和路径规则，以及配置里匹配的项目指南，供 Agent 自己读取。它是显式调用的发现工具，不是自动钩子。项目已经有合适的 issue 或任务跟踪系统时，继续使用现有系统，不要再维护一份重复任务记录。
+
+在工程包目录运行安装命令测试：
 
 ```powershell
 npm test
 ```
 
-Run the Python helper's behavior tests from the package parent:
+在工程包上一级目录运行 Python 辅助工具测试：
 
 ```powershell
 python -I -B -m unittest discover -s yhostack/tools -p test_yhostack.py
 ```
 
-## Agent roles and runtime choice
+## Agent 项目经理与代理角色
 
-The three source repositories do not provide a reusable product-grill delegate that should interview the user instead of the main agent. pstack's `poteto-agent` is a general delegated-work wrapper and its `comment-sicko` has a highly opinionated comment-review persona. Trellis's strongest transferable agent patterns are scoped research, explicit responsibility boundaries, recursion guards, and compact evidence-based reports. yhostack uses those ideas in three optional prompts under [`agents/`](./agents/README.md): a bounded implementer, a researcher, and an independent reviewer.
+`agents/` 有三个可选角色：负责一块明确代码的 implementer、只读研究员、独立验证者。Grill 必须由主 Agent 直接和你对话，代理不能代替你回答产品偏好。
 
-The grill itself stays in the main conversation because only the user can answer product-preference questions. Delegate fact-finding only when it is independent and bounded. Use Pi sessions when running under Pi; use subagents in other harnesses. Do not launch parallel workers just to simulate rigor.
+主 Agent 像项目经理一样工作：
 
-## Decomposing a complete feature
+- 把目标拆成边界清晰、可验收的工作流，并标记依赖关系。
+- 每块工作有明确负责人；多人不要同时改同一片共享状态或文件。
+- 只汇报会改变下一步、风险或需要你决策的进展，不把完整代理记录塞给你。
+- 处理阻塞和工作顺序，整合各块结果，并亲自对最终产品和验收证据负责。
 
-For substantial features, begin with the user-visible flow and acceptance criteria, then inspect the codebase and identify the highest useful behavior-level test seam. Prefer vertical slices that each deliver a complete, independently verifiable user capability across the layers it needs. Define only real blocking dependencies, start work from the ready frontier, and parallelize only slices with independent interfaces and write areas. Keep tightly coupled changes with one owner. Use an expand-migrate-contract sequence only for broad mechanical changes that cannot remain valid as one slice. Keep technical contracts in the internal plan; present user-facing milestones as outcomes and ask the user only about scope, order, or priority when those affect the product. Use the existing task record by default, not a new issue per implementation step. The lead integrates all slices and verifies the complete flow.
+### 完整功能怎么拆
 
-## Ambitious prompts, empirical proof
+较大的功能优先按“用户能单独用到的一小项能力”来拆，而不是先做完数据库、再做完接口、最后才做页面。每一小项都要有明确完成标准，并尽量能单独演示或检查。负责人先标出真正的前后依赖，没有前置条件的部分可以先做；只有互不干扰的部分才并行安排。紧密关联的一组改动由同一个实现者完成；确实要改动许多旧接口的大型机械调整，再分阶段扩展、迁移和清理。
 
-An implementer may receive one bold, task-relevant hypothesis, such as a dramatic speedup on a real workload, deleting provably redundant code without behavior loss, turning a known bug class into a property test, or modeling an implicit invariant and searching for counterexamples. The ambition is a search direction, not a performance promise or scope expansion. Pair it with a falsifiable check and baseline; compare after changes using the same workload or behavior contract. Allow a root-cause refactor when justified, even if it is not the smallest diff. Iterate beyond a weak first attempt only while there is an evidence-backed gap and a bounded next hypothesis.
+这些工作切分和接口约定由主 Agent 与实现助手用精确工程语言沟通。对你展示的是每一项完成后能看到什么、先后顺序会不会影响使用体验，不要求你审批数据库或代码文件怎么分。
 
-## The documentation policy for large projects
+委派不是强制仪式。复杂且能拆开的实现优先交给 implementer；小改动、紧耦合改动、原型探索，或者没有可用代理时，主 Agent 自己实现更合适。
 
-There is no one file that should hold everything. At large scale, an always-loaded root guide, a copied spec hierarchy, and a pile of per-task documents can all become stale if they lack clear owners and lifecycle. yhostack treats documentation as a map to authoritative knowledge, not as a copy of the codebase.
+- 如果当前运行环境是 **Pi**，独立工作使用单独的 Pi session。
+- 如果不是 Pi，使用当前环境支持的 subagent 机制。
+- 所有委派都需明确范围、负责人、验收证据和不该碰的边界；不嵌套派代理。
 
-1. **The running system and code own behavior.** APIs, schemas, types, migrations, tests, lint, and CI should express and enforce what they can. “Put the lesson in code” does not mean bury rules in comments; it means make correct behavior the natural path and make repeatable mistakes fail a check. Keep product intent and decisions that cannot be enforced in concise, owned documentation. When agents repeat a mistake, fix the architecture or add a failing check before adding another rule.
-2. **Root guidance is only a short entry point.** Keep cross-project rules there, then route by path or package. Do not put every package convention into one always-loaded file.
-3. **Local knowledge belongs with its owner.** A package or bounded context may own a concise guide or executable contract. Use a small index to route to these only when the number of areas warrants it. Do not restate code, tests, schemas, or another spec. In a very large repository, keep the always-loaded overview as a compact navigation map to boundaries, owners, critical checks, and scoped knowledge. Load task-relevant context progressively; a 1k-token map can be a useful target, but cannot honestly guarantee complete understanding of the whole codebase.
-4. **A substantial task gets one living recovery record.** Use the existing issue tracker or product-doc convention for the PRD, acceptance criteria, decisions, current phase, validation evidence, blockers, and next action. Update it in place at recovery boundaries, including before an intentional pause. After an interruption, verify the branch, worktree, artifacts, and relevant checks before resuming. At completion, extract durable lessons and archive the temporary task record so routine context does not load it. This keeps Trellis-style continuity without one new document per step or session. Small changes need no new record. Temporary research and design options are not permanent project truth.
-5. **ADRs are selective.** Record a decision when it is consequential, hard to reverse or surprising, and there was a real trade-off. Keep one decision log, mark replaced entries superseded, and link to the current decision.
-6. **UI artifacts are special-purpose.** For a new, unsettled visual direction, the requested `design.md` and HTML comparison demo exist to get user input. Keep only the selected decision in the project's real design system; remove throwaway options unless a review trail is still useful.
-7. **Audit for drift.** Before adding or updating a doc, search for its current owner and conflicting copies. When rules grow, inventory them, delete duplicates, turn enforceable claims into checks, and test whether the remaining prose improves real work.
+## 大型项目的知识与文档策略
 
-This is a deliberate middle ground. Trellis is right that projects need continuity and scoped context. pstack is right that code and tools should carry rules whenever possible. yhostack keeps the context injection and task continuity, without requiring a permanent artifact at every step.
+没有任何一种文档应该装下所有知识。大型项目里，巨型 `AGENTS.md`、复制出来的规范树、以及每个阶段都新建的文档，都可能在没有明确所有者和生命周期时变成过期信息。yhostack 把文档当成指向权威知识的地图，而不是代码库的复印件。
 
-## What was considered and adapted
+1. **代码和运行系统负责表达行为。** API、schema、类型、迁移、测试、Lint 和 CI 应承载它们能够表达和强制的内容。把经验“写进代码”不是塞进注释，而是让正确用法自然、重复错误能被检查发现。产品意图和重要决策仍需简洁、归属明确的文档。
+2. **根目录指导文件只做入口。** 只放跨项目约束，并指向对应的包、目录和检查方式，不把每个模块的规范塞进一个常驻上下文文件。
+3. **局部知识放在拥有它的地方。** 包或领域可以维护简短指南；规模足够大时再增加索引。不要复述代码、测试、schema 或另一份规范。
+4. **重要任务只保留一份持续更新的记录。** 优先使用现有 issue tracker 或产品文档。把需求、验收标准、决定、进度、验证证据和下一步更新在同一条记录里，完成后关闭或归档。小改动无需新文档，临时研究和设计选项也不是永久项目知识。
+5. **ADR 要克制。** 只有决策重要、难以逆转或未来读者会困惑，而且确实比较过方案时才写。使用同一个决策记录位置；被替代的决定标记为已取代并链接到新决定。
+6. **设计演示有明确用途。** 新界面方向未定时，`design.md` 和 HTML 演示用于让你比较并选择。选定后把持久决定放回项目真正的设计系统，清理落选方案，除非有实际审查需求要保留。
+7. **定期检查文档漂移。** 新增前先找现有归属和冲突版本；规则变多时，删除重复项、把可执行规则变成检查，并通过真实任务判断剩下的文字是否有用。
 
-This is a selective adaptation, not a claim that only one source is worth learning from.
+这是 Trellis 与 pstack 思路之间的取舍：保留 Trellis 的上下文连续性和分区加载，也接受 pstack 的原则，即能由代码和工具承担的约束就不要不断追加自然语言规则。任务推进有沉淀，但不是每一步都增加一份文档。
+
+### 中断恢复与任务留痕
+
+较大的任务使用一份持续更新的任务记录，在阶段切换、决定变化、验证完成或失败、遇到阻塞，以及准备暂停时更新。记录的是恢复所需的当前状态、实际验证、阻塞和下一步，不是每次工具调用或 Agent 对话的流水账。恢复时先检查分支、工作区改动和相关验证，再判断记录是否仍然准确，避免盲信旧记录或把已完成工作全部重做。
+
+任务完成后，把真正能帮助未来任务的知识写回代码、测试或所属文档；临时任务记录归档到不参与日常加载的位置。默认不自动提交、暂存、还原或丢弃用户改动来制造检查点。已有 issue tracker 时沿用它，不另建平行记录。
+
+大型项目的常驻概览应是短小的导航地图，而不是项目百科：说明主要边界、关键约束、检查入口和局部知识的位置。Agent 从任务相关路径逐步加载源码、测试和局部规范。1k token 可以作为地图精简度的目标，但不能诚实地保证因此完整理解整个超大型项目；应验证它是否能把 Agent 稳定引到正确上下文。
+
+## 三个来源的借鉴与取舍
 
 ### pstack
 
-**Useful strengths:** a task router with situational playbooks; root-cause-first engineering; bold hypotheses paired with strict evidence; performance baselines; iterative improvements instead of accepting a weak first result; tests and tooling over repeated prose; and ablation as a way to prune agent instructions.
+借鉴项目负责人主导的功能流程：主 Agent 负责设计、安排、审查和验证，合适时将实现交给有明确边界的 implementer；同时保留任务路由、根因修复、大胆假设配合严谨验收、性能基线、反复改进，以及优先用工程工具消除重复错误。中断恢复参考其 pause-safely/session-pickup：在安全边界留下恢复点，恢复时先检查分支和实际改动，再从未完成处继续；yhostack 沿用项目已有的任务记录，并避免为了暂停而自动提交或改写用户的 Git 状态。yhostack 把主 Agent 定义成项目经理式中枢，不要求它对每个小而紧耦合的改动都硬派代理。仓库还有插件、代理、文档、CI 和 Benny Slack 自动化。yhostack 暂不复制 Cursor 专属模型路由、大型模式体系、多模型审查小组或 Slack 自动化，因为它们不适合做低摩擦的个人入口。
 
-**Also in the repository:** plugin manifests, agents, a detailed developer guide, helper scripts, CI, and Benny, a Cursor-specific Slack triage/reproduction automation.
+### Matt Pocock 的 skills
 
-**Used in yhostack:** the router and risk-scaled workflows; reproduction and verification; explicitly measurable performance claims; structural fixes before instructions; pruning guidance that earns its context; and the pause/resume discipline of leaving a safe checkpoint and verifying the real branch and worktree before pickup. yhostack adapts this to one existing task tracker and does not automatically commit or rewrite user work just to pause. Cursor-specific model routing, extensive mode mechanics, multi-agent panels, and Benny's Slack automation are not copied into this personal package. A separate review agent or automation can be added when a real project and harness need it.
-
-### Matt Pocock's skills
-
-**Useful strengths across the repository:** product discovery and grilling; shared domain language; red-green-refactor TDD; a strong diagnosis loop; primary-source research; throwaway prototypes, including side-by-side visual options; deep-module design; separate spec/standards review; project-architecture surveys; and optional issue mapping, handoffs, and retrospectives.
-
-**Also in the repository:** a Claude Code plugin manifest and marketplace, frontmatter/link/install scripts, CI and release workflows, ADRs and changesets, plus task-tracker integration. These are packaging and maintenance infrastructure, not just more prompt files.
-
-**Used in yhostack:** discovery, concrete language choices for non-technical users, the HTML prototype pattern, measured debugging, TDD where there is a meaningful test seam, evidence-based architecture recommendations, vertical feature slices with real blocking dependencies, and one task lifecycle for projects without a tracker. The decomposition method is adapted without requiring an issue per step, high-concurrency team ticket graphs, deployment wizards, or team PR rituals, because those require project/team infrastructure that a personal idea-to-product skill should not assume. Plugin packaging and automated manifest checks remain a candidate next step once the workflow stops changing.
+借鉴了 grilling、领域语言、TDD、疑难问题诊断、技术调研、视觉原型、模块设计和架构改进等能力。功能拆分吸收其 tracer-bullet 思路：每一块尽量交付可单独使用或验证的完整行为，并明确真正的阻塞依赖；主 Agent 维护可开始工作的任务集合，阻塞解除后再推进后续部分。我们吸收拆分方法，不要求每个项目都安装团队任务系统或把每一小步建成工单。仓库还有插件市场、安装与检查脚本、CI、ADR、changeset 和 issue tracker 流程。依赖团队任务系统、高并发票据图、部署向导和团队 PR 仪式的完整工作流没有在个人包里强行启用，等真实需要出现时再评估。
 
 ### Trellis
 
-**Useful strengths:** a task-centered progression from requirements through implementation, verification, and finish; relevant specs loaded only for the package being changed; and a deliberate path for promoting durable lessons into project guidance.
+借鉴了任务从需求到实现、验证和收尾的连续性；按实际修改范围加载相关规范；以及把长期经验写回所属领域的做法。仓库还包含跨平台 CLI、项目生成、上下文注入、任务归档、会话记忆、hooks 和多代理频道。yhostack 目前只提供预览优先的轻量初始化、显式路径上下文查找和一份可归档的任务记录，没有要求所有项目安装整套运行时。
 
-**Also in the repository:** a TypeScript/Python CLI that initializes project structure, generates platform files, routes scoped specs into work context, tracks and archives tasks, maintains session memory, and supports multi-agent channels and hooks across several coding harnesses.
+## 许可与来源
 
-**Used in yhostack:** a preview-first project initializer, explicit path-based guidance selection, and one mutable task record with an archive lifecycle. The helper is a small standard-library Python script, not a general multi-platform runtime or automatic hook. That preserves task continuity and scoped context without imposing Trellis's entire generated project structure on every repository.
+参考仓库的本地副本位于 `../pstack/`、`../skills/` 和 `../Trellis/`。对应仓库许可证为 MIT、MIT 和 AGPL-3.0。yhostack 用自己的文字表达所选流程，没有直接复制技能文件。未来如果直接移植源码或文本，应保留相应声明；重新分发 Trellis 的衍生内容前，应先评估 AGPL 条款。
 
-## Source and license notes
+## 当前状态
 
-Reviewed local copies are in `../pstack/`, `../skills/`, and `../Trellis/`. Their repository licenses are MIT, MIT, and AGPL-3.0 respectively. yhostack expresses selected workflows in original wording rather than copying source skill files. If you later transplant source text or code directly, preserve the applicable notices and review the Trellis AGPL terms before redistributing derived material.
-
-## Current scope
-
-This is an initial personal pack, not a tested universal framework. The workflow choices reflect the preferences stated by the owner and the source skills inspected. Keep or revise them based on real tasks. Do not add more skills merely to mirror the source repositories.
+这是一个正在通过真实项目迭代的个人工程包，不宣称未经验证就适用于所有团队或项目。保留真正改善工作的能力，不要为了和来源仓库的目录一一对应而持续增加技能。
