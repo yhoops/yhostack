@@ -202,3 +202,16 @@ test('invalid arguments do not write files', t => {
   }
   assert.deepEqual(fs.readdirSync(root), []);
 });
+
+test('version reports the local CLI and project package without network access', t => {
+  const { root, run } = fixture(t);
+  assert.equal(run('--apply').status, 0);
+  const command = (...args) => spawnSync(process.execPath,
+    [path.join(source, 'cli.cjs'), ...args], { encoding: 'utf8' });
+  const version = command('version', '--root', root);
+  assert.equal(version.status, 0, version.stderr);
+  assert.match(version.stdout, /CLI: v0\.1\.1/);
+  assert.match(version.stdout, /Project: v0\.1\.1/);
+  assert.match(version.stdout, /Platform: claude/);
+  assert.match(command('check', '--help').stdout, /latest stable GitHub release/);
+});

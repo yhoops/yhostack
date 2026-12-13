@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { getAssets } = require('./assets.cjs');
-const { MANIFEST_PATH, MANIFEST_PATHS, sha256, updateProject } = require('./update.cjs');
+const { MANIFEST_PATH, MANIFEST_PATHS, checkProject, installedVersion, parseArgs, sha256, updateProject } = require('./update.cjs');
 
 const source = path.resolve(__dirname, '..');
 const commit = 'a'.repeat(40);
@@ -45,7 +45,7 @@ function seedInstall(root, includeAgents = true, manifest = true) {
   return files;
 }
 
-function createRemoteFetch(assets, { missingSource } = {}) {
+function createRemoteFetch(assets, { missingSource, releaseTag } = {}) {
   const requests = [];
   const remote = new Map(assets.map(asset => [
     asset.source,
@@ -53,7 +53,12 @@ function createRemoteFetch(assets, { missingSource } = {}) {
   ]));
   const fetchImpl = async (url, options) => {
     requests.push({ url, options });
-    if (url === `${apiBase}/repos/yhoops/yhostack/commits/main`) {
+    if (url === `${apiBase}/repos/yhoops/yhostack/releases/latest`) {
+      return releaseTag
+        ? { ok: true, status: 200, json: async () => ({ tag_name: releaseTag }) }
+        : { ok: false, status: 404, statusText: 'Not Found' };
+    }
+    if (url.startsWith(`${apiBase}/repos/yhoops/yhostack/commits/`)) {
       return { ok: true, json: async () => ({ sha: commit }) };
     }
     const sourcePath = url.slice(`${rawBase}/${commit}/`.length);
@@ -79,6 +84,57 @@ function update(root, remote, options = {}) {
     ...options,
   });
 }
+
+test('version identifies package and tagged installs and check compares latest stable release', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const manifest = destination(root, MANIFEST_PATH);
+  const parsed = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  parsed.ref = 'package';
+  parsed.commit = '0.1.0';
+  fs.writeFileSync(manifest, JSON.stringify(parsed));
+  assert.equal(installedVersion(root).version, 'v0.1.0');
+  parsed.ref = 'v0.2.0';
+  parsed.commit = commit;
+  fs.writeFileSync(manifest, JSON.stringify(parsed));
+  assert.equal(installedVersion(root).version, 'v0.2.0');
+  const remote = createRemoteFetch(getAssets(false), { releaseTag: 'v0.3.0' });
+  const checked = await checkProject({ root, fetchImpl: remote.fetchImpl, apiBase });
+  assert.equal(checked.status, 'update-available');
+  assert.equal(checked.latest.version, 'v0.3.0');
+});
+
+test('check reports no release and never invents a remote version', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const remote = createRemoteFetch(getAssets(false));
+  const checked = await checkProject({ root, fetchImpl: remote.fetchImpl, apiBase });
+  assert.equal(checked.status, 'no-release');
+  assert.equal(checked.latest, null);
+});
+
+test('update defaults to latest stable tag and applies unless dry-run is requested', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const assets = getAssets(true);
+  const remote = createRemoteFetch(assets, { releaseTag: 'v0.2.0' });
+  assert.equal(parseArgs([]).apply, true);
+  assert.equal(parseArgs(['--dry-run']).apply, false);
+  await assert.rejects(async () => parseArgs(['--dry-run', '--apply']), /Choose either/);
+  const result = await updateProject({ root, fetchImpl: remote.fetchImpl, apiBase, rawBase, apply: true });
+  assert.equal(result.ref, 'v0.2.0');
+  assert.equal(result.applied, true);
+  const manifest = JSON.parse(fs.readFileSync(destination(root, MANIFEST_PATH), 'utf8'));
+  assert.equal(manifest.ref, 'v0.2.0');
+});
+
+test('update refuses an implicit update until a stable release exists', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const remote = createRemoteFetch(getAssets(false));
+  await assert.rejects(updateProject({ root, fetchImpl: remote.fetchImpl, apiBase, rawBase, apply: true }), /No stable GitHub release/);
+  assert.equal(remote.requests.filter(request => request.url.includes('/releases/latest')).length, 1);
+});
 
 test('update preview pins one GitHub commit and performs no writes', async t => {
   const root = fixture(t);

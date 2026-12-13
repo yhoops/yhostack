@@ -128,25 +128,30 @@ README 同样兼顾表达和维护：先使用适用专项技能；没有时读�
 <details>
 <summary><strong>更新 Claude Code / OMP 项目文件</strong></summary>
 
-使用已安装的命令，先预览，再应用。默认从 GitHub `main` 取得一个固定提交，可用 `--ref` 选择分支或标签：
+先查看本地 CLI 和项目安装版本，再检查 GitHub 最新稳定版：
 
 ```sh
+yhostack version --root "C:/projects/my-app"
+yhostack check --root "C:/projects/my-app"
+```
+
+省略 `--root` 则使用当前目录；Claude Code 与 OMP 安装都能自动识别，如项目同时存在两种安装则用 `--platform claude` 或 `--platform omp` 指定。`version` 不联网；`check` 查询 GitHub 最新正式 Release（`vMAJOR.MINOR.PATCH`），没有发布或网络失败时不会假报最新。Pi 包不写入 Claude/OMP 安装清单，版本查询由 Pi 自身包管理；使用 `pi update` 更新。
+
+`update` 默认直接将目标项目中的技能、命令和辅助文件更新到最新稳定 Release；不会更新全局安装的 CLI。本地 CLI 需要通过原安装渠道升级。稳定版本使用 `vMAJOR.MINOR.PATCH` tag，并发布对应的 GitHub Release。先用 `--dry-run` 预览；确认后再执行更新：
+
+```sh
+yhostack update --root "C:/projects/my-app" --dry-run
 yhostack update --root "C:/projects/my-app"
-yhostack update --root "C:/projects/my-app" --apply
 ```
 
-OMP 两条命令都加 `--platform omp`；省略 `--root` 则使用当前目录。无需本地全局命令时，可通过 GitHub 版本执行：
+OMP 命令加 `--platform omp`。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
 
-```sh
-npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app"
-```
-
-确认预览后，在命令末尾加 `--apply`。本地修改默认保留；只有明确要替换时才加 `--overwrite`，替换前备份到：
+本地修改默认保留；只有明确要替换时才加 `--overwrite`，替换前备份到：
 
 - Claude Code：`.claude/skills/yhostack/.update-backups/`
 - OMP：`.omp/.update-backups/`
 
-旧安装没有哈希记录时，差异保守地视为本地修改。更新不改项目设置、根指导或任务数据。Pi 包继续用 `pi update`。
+旧安装没有哈希记录时，差异保守地视为本地修改。更新不改项目设置、根指导或任务数据。
 
 </details>
 

@@ -18,6 +18,84 @@ function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+function parseStableVersion(tag) {
+  const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index] < right[index] ? -1 : 1;
+  }
+  return 0;
+}
+
+function installedVersion(rootArg = process.cwd(), platform) {
+  const root = fs.realpathSync(path.resolve(rootArg));
+  const platforms = platform ? [platform] : Object.keys(MANIFEST_PATHS);
+  const installed = platforms
+    .map(name => ({ platform: name, manifest: readManifest(root, manifestPathFor(name)) }))
+    .filter(item => item.manifest);
+  if (installed.length > 1) {
+    throw new Error('Both Claude Code and OMP installations were found; select one with --platform.');
+  }
+  if (installed.length === 0) {
+    return { installed: false, platform: platform || 'unknown', version: null, ref: null, commit: null };
+  }
+  const { platform: foundPlatform, manifest } = installed[0];
+  const packageVersion = manifest.ref === 'package' && parseStableVersion(`v${manifest.commit}`)
+    ? `v${manifest.commit}` : null;
+  const version = parseStableVersion(manifest.ref) ? manifest.ref : packageVersion;
+  return {
+    installed: true,
+    platform: foundPlatform,
+    version,
+    ref: manifest.ref || null,
+    commit: /^[a-f0-9]{40}$/i.test(manifest.commit) ? manifest.commit : null,
+  };
+}
+
+async function latestRelease({ fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
+  const url = `${apiBase}/repos/${REPOSITORY}/releases/latest`;
+  const response = await fetchImpl(url, {
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'yhostack-version-check' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`GitHub latest release lookup failed with HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`);
+  }
+  const release = await response.json();
+  if (release?.draft || release?.prerelease || !parseStableVersion(release?.tag_name || '')) {
+    throw new Error('GitHub latest release does not have a stable vMAJOR.MINOR.PATCH tag.');
+  }
+  return { tag: release.tag_name, version: release.tag_name };
+}
+
+async function checkProject({ root = process.cwd(), platform, fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
+  const local = installedVersion(root, platform);
+  const release = await latestRelease({ fetchImpl, apiBase });
+  if (!release) return { local, latest: null, status: 'no-release' };
+  if (!local.installed) return { local, latest: release, status: 'not-installed' };
+  if (!local.version && !local.commit) return { local, latest: release, status: 'unknown-local-version' };
+  if (local.version) {
+    const comparison = compareVersions(parseStableVersion(local.version), parseStableVersion(release.version));
+    return { local, latest: release, status: comparison < 0 ? 'update-available' : comparison > 0 ? 'ahead' : 'current' };
+  }
+  const latestCommit = await fetchCommitForRef(release.tag, { fetchImpl, apiBase });
+  return { local, latest: { ...release, commit: latestCommit }, status: local.commit === latestCommit ? 'current' : 'different-source' };
+}
+
+async function fetchCommitForRef(ref, { fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
+  const response = await responseOrThrow(fetchImpl, `${apiBase}/repos/${REPOSITORY}/commits/${encodeURIComponent(ref)}`, `GitHub ref lookup (${ref})`, {
+    Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'yhostack-version-check',
+  });
+  const data = await response.json();
+  if (!/^[a-f0-9]{40}$/i.test(data?.sha || '')) throw new Error(`GitHub returned an invalid commit for ${ref}.`);
+  return data.sha;
+}
+
 function inspectPath(root, relative, finalType = 'file') {
   const parts = relative.split('/');
   let current = root;
@@ -161,7 +239,7 @@ function backupReplacements(root, replacements, platform) {
 
 async function updateProject({
   root: rootArg = process.cwd(),
-  ref = 'main',
+  ref = null,
   apply = false,
   overwrite = false,
   platform = 'claude',
@@ -171,11 +249,15 @@ async function updateProject({
 } = {}) {
   const root = fs.realpathSync(path.resolve(rootArg));
   if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
+  if (!platform) platform = installedVersion(root).platform;
+  if (platform === 'unknown') throw new Error('No Claude Code or OMP installation manifest found; install yhostack first.');
   if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
+  const release = ref ? null : await latestRelease({ fetchImpl, apiBase });
+  if (!ref && !release) throw new Error('No stable GitHub release is published yet; specify --ref to update from a branch or tag.');
+  ref = ref || release.tag;
   if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.split('/').includes('..')) {
     throw new Error(`Invalid GitHub ref: ${ref}`);
   }
-
   const manifestPath = manifestPathFor(platform);
   const previous = readManifest(root, manifestPath);
   const allAssets = getAssets(true, platform);
@@ -188,7 +270,7 @@ async function updateProject({
   ];
   const { commit, files } = await fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets });
   const plan = makePlan(root, files, previous, overwrite);
-  const summary = { commit, ref, platform, ...plan, applied: false, backup: null };
+  const summary = { commit, ref, platform, ...plan, applied: false, dryRun: !apply, backup: null };
   if (!apply) return summary;
 
   const manifestDestination = inspectPath(root, manifestPath);
@@ -232,13 +314,14 @@ async function updateProject({
 }
 
 function parseArgs(args) {
-  const options = { root: process.cwd(), ref: 'main', platform: 'claude', apply: false, overwrite: false };
+  const options = { root: process.cwd(), ref: null, platform: null, apply: true, overwrite: false, dryRun: false };
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
     seen.add(flag);
     if (flag === '--apply') options.apply = true;
+    else if (flag === '--dry-run') { options.apply = false; options.dryRun = true; }
     else if (flag === '--overwrite') options.overwrite = true;
     else if (flag === '--platform') {
       const value = args[++i];
@@ -255,17 +338,18 @@ function parseArgs(args) {
       throw new Error(`Unknown update option: ${flag}`);
     }
   }
+  if (seen.has('--apply') && seen.has('--dry-run')) throw new Error('Choose either --apply or --dry-run, not both.');
   return options;
 }
 
 async function runUpdateCommand(args) {
   const options = parseArgs(args);
   if (options.help) {
-    console.log(`Usage: yhostack update [--platform <claude|omp>] [--root <project>] [--ref <branch-or-tag>] [--apply] [--overwrite]
+    console.log(`Usage: yhostack update [--platform <claude|omp>] [--root <project>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
 
-Fetches a pinned commit from https://github.com/${REPOSITORY} and updates ${options.platform === 'omp' ? 'oh-my-pi' : 'Claude Code'} project files.
-Preview only unless --apply is supplied. Locally modified files are preserved unless --overwrite is supplied;
-when overwritten, existing managed files are copied to ${options.platform === 'omp' ? '.omp/.update-backups/' : '.claude/skills/yhostack/.update-backups/'}.`);
+Updates managed project files from the latest stable GitHub release. Use --ref to select another branch or tag.
+Locally modified files are preserved unless --overwrite is supplied; overwritten files are backed up.
+Use --dry-run to preview without writing.`);
     return;
   }
   const summary = await updateProject(options);
@@ -277,9 +361,9 @@ when overwritten, existing managed files are copied to ${options.platform === 'o
     }
   }
   if (summary.backup) console.log(`Backup: ${summary.backup}`);
-  if (!summary.applied) console.log('No files written. Add --apply to update.');
-  else if (summary.conflicts.length) console.log('Some locally modified files were preserved. Review the list; use --apply --overwrite only if you want to replace them.');
+  if (!summary.applied && summary.dryRun) console.log('No files written.');
+  else if (summary.conflicts.length) console.log('Some locally modified files were preserved. Review the list; use --overwrite only if you want to replace them.');
   else console.log('Update complete.');
 }
 
-module.exports = { MANIFEST_PATH, MANIFEST_PATHS, manifestPathFor, parseArgs, runUpdateCommand, sha256, updateProject };
+module.exports = { MANIFEST_PATH, MANIFEST_PATHS, checkProject, compareVersions, installedVersion, latestRelease, manifestPathFor, parseArgs, runUpdateCommand, sha256, updateProject };

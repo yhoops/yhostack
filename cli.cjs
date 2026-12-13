@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { version } = require('./package.json');
 const { getAssets } = require('./tools/assets.cjs');
-const { MANIFEST_PATHS, runUpdateCommand, sha256 } = require('./tools/update.cjs');
+const { MANIFEST_PATHS, runUpdateCommand, checkProject, installedVersion, sha256 } = require('./tools/update.cjs');
 
 function assertPath(root, relative) {
   const parts = relative.split('/');
@@ -22,6 +22,48 @@ function assertPath(root, relative) {
       throw new Error(`Expected regular file: ${current}`);
     }
   }
+}
+
+function parseVersionArgs(args, command) {
+  const options = { root: process.cwd(), platform: null };
+  const seen = new Set();
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
+    seen.add(flag);
+    if (flag === '--root' || flag === '--platform') {
+      const value = args[++i];
+      if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
+      if (flag === '--platform') {
+        if (!['claude', 'omp'].includes(value)) throw new Error('--platform must be claude or omp');
+        options.platform = value;
+      } else options.root = value;
+    } else if (flag === '--help' || flag === '-h') options.help = true;
+    else throw new Error(`Unknown ${command} option: ${flag}`);
+  }
+  return options;
+}
+
+async function runVersionCommand(command, args) {
+  const options = parseVersionArgs(args, command);
+  if (options.help) {
+    console.log(command === 'check'
+      ? 'Usage: yhostack check [--root <project>] [--platform <claude|omp>]\nCompares the project installation with the latest stable GitHub release.'
+      : 'Usage: yhostack version [--root <project>] [--platform <claude|omp>]\nShows local CLI and project installation versions without network access.');
+    return;
+  }
+  if (command === 'version') {
+    const local = installedVersion(options.root, options.platform);
+    console.log(`CLI: v${version}`);
+    console.log(`Project: ${local.version || 'unknown'}${local.ref && !local.version ? ` (${local.ref}${local.commit ? ` @ ${local.commit.slice(0, 7)}` : ''})` : ''}`);
+    console.log(`Platform: ${local.platform}`);
+    return;
+  }
+  const result = await checkProject(options);
+  console.log(`Project: ${result.local.version || 'unknown'}${result.local.ref && !result.local.version ? ` (${result.local.ref}${result.local.commit ? ` @ ${result.local.commit.slice(0, 7)}` : ''})` : ''}`);
+  if (!result.latest) console.log('Latest stable: none published');
+  else console.log(`Latest stable: ${result.latest.version}`);
+  console.log(`Status: ${result.status}`);
 }
 
 function install(rootArg, apply, agents, platform) {
@@ -74,6 +116,7 @@ function install(rootArg, apply, agents, platform) {
 
 async function main(args) {
   if (args[0] === 'update') return runUpdateCommand(args.slice(1));
+  if (args[0] === 'version' || args[0] === 'check') return runVersionCommand(args[0], args.slice(1));
   if (args[0] === 'init' && args.length === 2 && ['--help', '-h'].includes(args[1])) {
     console.log(`Usage: yhostack init [--platform <claude|omp>] [--root <project>] [--apply] [--no-agents]
 
@@ -82,12 +125,13 @@ Preview only unless --apply is supplied. Existing different files and linked pat
     return;
   }
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
-    console.log(`yhostack ${version}
-Usage: yhostack <init|update> [options]
+    console.log(`yhostack ${version}\nUsage: yhostack <init|version|check|update> [options]
 
 init installs yhostack for Claude Code or oh-my-pi projects.
-update fetches GitHub assets and syncs an installed workflow.
-Use yhostack init --help or yhostack update --help for details.
+version shows local package and project installation versions.
+check compares the project installation with the latest stable release.
+update applies the latest stable release; use --dry-run to preview.
+Use yhostack <command> --help for details.
 `);
     return;
   }
@@ -121,6 +165,5 @@ Use yhostack init --help or yhostack update --help for details.
 
 main(process.argv.slice(2)).catch(error => {
   console.error(`yhostack: ${error.message}`);
-  console.error('Installation stopped. If a write failed, already-created files may remain; inspect them before retrying.');
   process.exitCode = 1;
 });

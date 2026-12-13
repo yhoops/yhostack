@@ -128,25 +128,30 @@ Before specialized work, inspect available project and harness skills. Load only
 <details>
 <summary><strong>Update Claude Code / OMP project files</strong></summary>
 
-With the local command installed, preview before applying. The updater fetches a pinned commit from GitHub `main` by default; use `--ref` for a branch or tag:
+With the local command installed, inspect the CLI and project versions, then compare against GitHub's latest stable release:
 
 ```sh
+yhostack version --root "C:/projects/my-app"
+yhostack check --root "C:/projects/my-app"
+```
+
+Omit `--root` to use the current directory. Claude Code and OMP installs are detected automatically; if both exist, select one with `--platform claude` or `--platform omp`. `version` is offline. `check` queries the latest published GitHub Release (`vMAJOR.MINOR.PATCH`) and never reports “up to date” when no release exists or the network check fails. Pi packages do not use the Claude/OMP install manifest; inspect and update those through Pi's package management (`pi update`).
+
+`update` applies the latest stable release to the target project's skills, commands, and helper files; it does not update the globally installed CLI. Upgrade the CLI through its original installation channel. Stable versions use `vMAJOR.MINOR.PATCH` tags with matching GitHub Releases. Preview first with `--dry-run`:
+
+```sh
+yhostack update --root "C:/projects/my-app" --dry-run
 yhostack update --root "C:/projects/my-app"
-yhostack update --root "C:/projects/my-app" --apply
 ```
 
-For OMP, add `--platform omp` to both commands. Omit `--root` to use the current directory. Without a global command, run the GitHub version:
+For OMP, add `--platform omp`. If no stable release exists, the default update stops; use `--ref <branch-or-tag>` to explicitly select a development branch or tag. Pi packages remain managed by Pi with `pi update`.
 
-```sh
-npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app"
-```
-
-After reviewing the preview, append `--apply`. Local edits are preserved by default. Add `--overwrite` only when replacement is intended; existing files are backed up first:
+Local edits are preserved by default. Add `--overwrite` only when replacement is intended; existing files are backed up first:
 
 - Claude Code: `.claude/skills/yhostack/.update-backups/`
 - OMP: `.omp/.update-backups/`
 
-On older installs without hashes, differences are conservatively treated as local edits. Updates do not change project settings, root guidance, or task data. Pi packages continue to use `pi update`.
+On older installs without hashes, differences are conservatively treated as local edits. Updates do not change project settings, root guidance, or task data.
 
 </details>
 
