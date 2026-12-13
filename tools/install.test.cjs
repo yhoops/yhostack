@@ -32,6 +32,8 @@ test('installs exact assets, supports spaces, preserves user files and repeats s
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/SKILL.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/SKILL.md'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
+    fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
   assert.equal(fs.readdirSync(path.join(root, '.claude/skills')).length, 8);
   assert.equal(fs.readdirSync(path.join(root, '.claude/agents')).length, 3);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/tools/yhostack.py'), 'utf8'),
@@ -97,7 +99,10 @@ test('installs native oh-my-pi skills, command, restricted agents, and a manifes
   assert.equal(fs.existsSync(path.join(root, '.omp/agents/yhostack-implementer.md')), true);
   assert.equal(fs.existsSync(path.join(root, '.claude')), false);
   const manifest = JSON.parse(fs.readFileSync(path.join(root, '.omp/.yhostack-install.json'), 'utf8'));
-  assert.equal(Object.keys(manifest.files).length, 13);
+  const guidePath = '.omp/skills/yhostack/references/readme.md';
+  assert.equal(fs.readFileSync(path.join(root, guidePath), 'utf8'),
+    fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
+  assert.ok(manifest.files[guidePath]);
 });
 
 test('init help describes platform selection and invalid platform does not write files', t => {
@@ -126,6 +131,7 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(packedPaths.has('tools/update.cjs'), true);
   assert.equal(packedPaths.has('tools/update.test.cjs'), false);
   assert.equal(packedPaths.has('skills/yhostack/SKILL.md'), true);
+  assert.equal(packedPaths.has('skills/yhostack/references/readme.md'), true);
   assert.equal(packedPaths.has('commands/yhostack.md'), true);
   assert.equal(packedPaths.has('agents/yhostack-implementer.md'), true);
   assert.equal(packedPaths.has('SKILL.md'), false);
@@ -145,6 +151,8 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(command.status, 0, `${command.stdout}\n${command.stderr}`);
   assert.equal(fs.readdirSync(path.join(target, '.claude/skills')).length, 8);
   assert.equal(fs.readdirSync(path.join(target, '.claude/agents')).length, 3);
+  assert.equal(fs.readFileSync(path.join(target, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
+    fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
 });
 
 test('Pi installs the project package and exposes both the yhostack command and skill', t => {

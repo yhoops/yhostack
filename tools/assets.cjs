@@ -9,6 +9,7 @@ function getAssets(includeAgents = true, platform = 'claude') {
   if (platform === 'omp') {
     return [
       { source: 'skills/yhostack/SKILL.md', destination: '.omp/skills/yhostack/SKILL.md' },
+      { source: 'skills/yhostack/references/readme.md', destination: '.omp/skills/yhostack/references/readme.md' },
       ...skills.map(name => ({
         source: `skills/yhostack-${name}/SKILL.md`,
         destination: `.omp/skills/yhostack-${name}/SKILL.md`,
@@ -25,6 +26,7 @@ function getAssets(includeAgents = true, platform = 'claude') {
 
   return [
     { source: 'skills/yhostack/SKILL.md', destination: '.claude/skills/yhostack/SKILL.md' },
+    { source: 'skills/yhostack/references/readme.md', destination: '.claude/skills/yhostack/references/readme.md' },
     { source: 'tools/yhostack.py', destination: '.claude/skills/yhostack/tools/yhostack.py' },
     ...skills.map(name => ({
       source: `skills/yhostack-${name}/SKILL.md`,

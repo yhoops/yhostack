@@ -151,6 +151,8 @@ test('legacy installs treat untracked differences as conflicts and do not add op
   const root = fixture(t);
   const baseAssets = getAssets(false);
   seedInstall(root, false, false);
+  const guide = baseAssets.find(asset => asset.source.endsWith('/references/readme.md'));
+  fs.unlinkSync(destination(root, guide.destination));
   const edited = baseAssets[0];
   fs.writeFileSync(destination(root, edited.destination), 'legacy local file');
   const remote = createRemoteFetch(baseAssets);
@@ -158,7 +160,8 @@ test('legacy installs treat untracked differences as conflicts and do not add op
   const result = await update(root, remote, { apply: true });
 
   assert.equal(result.conflicts.some(file => file.destination === edited.destination), true);
-  assert.equal(result.add.length, 0);
+  assert.deepEqual(result.add.map(file => file.destination), [guide.destination]);
+  assert.deepEqual(fs.readFileSync(destination(root, guide.destination)), remote.remote.get(guide.source));
   assert.equal(remote.requests.length, baseAssets.length + 1);
   assert.equal(fs.existsSync(destination(root, '.claude/agents/yhostack-implementer.md')), false);
   assert.equal(fs.readFileSync(destination(root, edited.destination), 'utf8'), 'legacy local file');
@@ -176,6 +179,9 @@ test('oh-my-pi update targets native project paths, preserves local edits, and b
     fs.writeFileSync(target, data);
     tracked[asset.destination] = sha256(data);
   }
+  const guide = assets.find(asset => asset.source.endsWith('/references/readme.md'));
+  fs.unlinkSync(destination(root, guide.destination));
+  delete tracked[guide.destination];
   const manifestFile = destination(root, manifestPath);
   fs.writeFileSync(manifestFile, `${JSON.stringify({version: 1, files: tracked}, null, 2)}\n`);
   const edited = assets.find(asset => asset.destination.endsWith('/yhostack/SKILL.md'));
@@ -185,7 +191,9 @@ test('oh-my-pi update targets native project paths, preserves local edits, and b
 
   const safe = await update(root, remote, { platform: 'omp', apply: true });
   assert.equal(safe.conflicts.some(file => file.destination === edited.destination), true);
-  assert.equal(safe.replace.length, assets.length - 1);
+  assert.equal(safe.replace.length, assets.length - 2);
+  assert.deepEqual(safe.add.map(file => file.destination), [guide.destination]);
+  assert.deepEqual(fs.readFileSync(destination(root, guide.destination)), remote.remote.get(guide.source));
   assert.equal(fs.readFileSync(editedFile, 'utf8'), 'local OMP customization');
   assert.equal(safe.backup.startsWith('.omp/.update-backups/'), true);
   const otherSkill = assets.find(asset => asset.destination.endsWith('/yhostack-discover/SKILL.md'));

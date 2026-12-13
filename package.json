@@ -16,6 +16,7 @@
     "extensions/yhostack.ts",
     "cli.cjs",
     "skills/*/SKILL.md",
+    "skills/yhostack/references/readme.md",
     "agents/yhostack-*.md",
     "commands/yhostack.md",
     "tools/yhostack.py",

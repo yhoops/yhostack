@@ -30,6 +30,9 @@ At any phase, if the user changes the goal or surfaces new evidence, re-evaluate
 
 ## Route by need
 
+Before specialized work, check the skills available in the project and active harness for a directly applicable specialist skill. Load only the narrowest relevant skill; tell the user its name and why it applies in a concise progress update. If no suitable skill is available, continue with the yhostack workflow and your own investigation. Do not load or list unrelated skills, and do not install or invent a skill just to fill a gap. A specialist skill adds focused guidance; it does not replace yhostack's coordination and acceptance ownership.
+
+- **README work:** use an available README specialist first; otherwise read [the README guide](references/readme.md) only for creation, review, or redesign. Small corrections stay local; unrelated tasks do not load the guide.
 - **Idea or unclear feature:** `/yhostack-discover` for an anchored, branching grill, user value, scope, plain-language questions, and a production-ready technical recommendation.
 - **Implementation:** for non-trivial work with a clear, separable boundary, keep the lead as task owner and delegate that bounded change to `yhostack-implementer`. The lead retains product decisions, integration, and final verification. For small, tightly coupled, exploratory work, implement directly.
 - **Independent fact-finding:** delegate to `yhostack-researcher` only when research is substantial, bounded, and independent. Keep user decisions and the grill in the main session.
