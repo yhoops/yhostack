@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { getAssets } = require('./assets.cjs');
 const { installedVersion, manifestPathFor, sha256 } = require('./update.cjs');
+const packageVersion = require('../package.json').version;
 const source = path.resolve(__dirname, '..');
 
 function fixture(t) {
@@ -347,8 +348,8 @@ test('version reports the local CLI and project package without network access',
     [path.join(source, 'cli.cjs'), ...args], { encoding: 'utf8' });
   const version = command('version', '--root', root);
   assert.equal(version.status, 0, version.stderr);
-  assert.match(version.stdout, /CLI: v0\.1\.1/);
-  assert.match(version.stdout, /Project: v0\.1\.1/);
+  assert.ok(version.stdout.split(/\r?\n/).includes(`CLI: v${packageVersion}`));
+  assert.ok(version.stdout.split(/\r?\n/).includes(`Project: v${packageVersion}`));
   assert.match(version.stdout, /Platform: claude/);
   assert.match(command('check', '--help').stdout, /latest stable GitHub release/);
 });
