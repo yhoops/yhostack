@@ -18,9 +18,11 @@
     "skills/*/SKILL.md",
     "agents/yhostack-*.md",
     "tools/yhostack.py",
+    "tools/assets.cjs",
+    "tools/update.cjs",
     "README-en.md",
     "README-zh.md",
     "README.md"
   ],
-  "scripts": { "test": "node --test tools/install.test.cjs" }
+  "scripts": { "test": "node --test tools/install.test.cjs tools/update.test.cjs" }
 }

@@ -1,0 +1,177 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getAssets } = require('./assets.cjs');
+const { MANIFEST_PATH, sha256, updateProject } = require('./update.cjs');
+
+const source = path.resolve(__dirname, '..');
+const commit = 'a'.repeat(40);
+const apiBase = 'https://api.test';
+const rawBase = 'https://raw.test/yhoops/yhostack';
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yhostack update '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function destination(root, relative) {
+  return path.join(root, ...relative.split('/'));
+}
+
+function seedInstall(root, includeAgents = true, manifest = true) {
+  const files = {};
+  for (const asset of getAssets(includeAgents)) {
+    const data = fs.readFileSync(path.join(source, asset.source));
+    const target = destination(root, asset.destination);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+    files[asset.destination] = sha256(data);
+  }
+  if (manifest) {
+    const file = destination(root, MANIFEST_PATH);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({
+      version: 1,
+      repository: 'yhoops/yhostack',
+      ref: 'main',
+      commit: 'old-commit',
+      files,
+    }, null, 2)}\n`);
+  }
+  return files;
+}
+
+function createRemoteFetch(assets, { missingSource } = {}) {
+  const requests = [];
+  const remote = new Map(assets.map(asset => [
+    asset.source,
+    Buffer.concat([fs.readFileSync(path.join(source, asset.source)), Buffer.from(`\nremote ${asset.source}\n`)]),
+  ]));
+  const fetchImpl = async (url, options) => {
+    requests.push({ url, options });
+    if (url === `${apiBase}/repos/yhoops/yhostack/commits/main`) {
+      return { ok: true, json: async () => ({ sha: commit }) };
+    }
+    const sourcePath = url.slice(`${rawBase}/${commit}/`.length);
+    if (url.startsWith(`${rawBase}/${commit}/`) && remote.has(sourcePath) && sourcePath !== missingSource) {
+      const content = remote.get(sourcePath);
+      return {
+        ok: true,
+        arrayBuffer: async () => content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength),
+      };
+    }
+    return { ok: false, status: 404, statusText: 'Not Found' };
+  };
+  return { fetchImpl, requests, remote };
+}
+
+function update(root, remote, options = {}) {
+  return updateProject({
+    root,
+    ref: 'main',
+    fetchImpl: remote.fetchImpl,
+    apiBase,
+    rawBase,
+    ...options,
+  });
+}
+
+test('update preview pins one GitHub commit and performs no writes', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const assets = getAssets(true);
+  const remote = createRemoteFetch(assets);
+  const before = assets.map(asset => fs.readFileSync(destination(root, asset.destination)));
+
+  const result = await update(root, remote);
+
+  assert.equal(result.commit, commit);
+  assert.equal(result.replace.length, assets.length);
+  assert.equal(result.applied, false);
+  assert.equal(remote.requests.length, assets.length + 1);
+  assert.equal(remote.requests[0].options.headers['X-GitHub-Api-Version'], '2022-11-28');
+  assert.deepEqual(assets.map(asset => fs.readFileSync(destination(root, asset.destination))), before);
+  assert.equal(fs.existsSync(destination(root, '.claude/skills/yhostack/.update-backups')), false);
+});
+
+test('update applies clean files, backs them up, and becomes a no-op on repeat', async t => {
+  const root = fixture(t);
+  seedInstall(root);
+  const assets = getAssets(true);
+  const remote = createRemoteFetch(assets);
+
+  const first = await update(root, remote, { apply: true });
+  assert.equal(first.applied, true);
+  assert.ok(first.backup);
+  for (const asset of assets) {
+    assert.deepEqual(fs.readFileSync(destination(root, asset.destination)), remote.remote.get(asset.source));
+    const backupRelative = `${first.backup}/${asset.destination.slice('.claude/'.length)}`;
+    assert.deepEqual(fs.readFileSync(destination(root, backupRelative)), fs.readFileSync(path.join(source, asset.source)));
+  }
+  const manifest = JSON.parse(fs.readFileSync(destination(root, MANIFEST_PATH), 'utf8'));
+  assert.equal(manifest.commit, commit);
+
+  const second = await update(root, remote);
+  assert.equal(second.replace.length, 0);
+  assert.equal(second.add.length, 0);
+  assert.equal(second.conflicts.length, 0);
+  assert.equal(second.unchanged.length, assets.length);
+  assert.equal(second.applied, false);
+});
+
+test('update preserves local edits unless overwrite is explicit, then backs them up', async t => {
+  const root = fixture(t);
+  const hashes = seedInstall(root);
+  const assets = getAssets(true);
+  const editedAsset = assets.find(asset => asset.destination.endsWith('yhostack-discover/SKILL.md'));
+  const editedPath = destination(root, editedAsset.destination);
+  const localEdit = Buffer.from('my local customization\n');
+  fs.writeFileSync(editedPath, localEdit);
+  const remote = createRemoteFetch(assets);
+
+  const safe = await update(root, remote, { apply: true });
+  assert.equal(safe.conflicts.some(file => file.destination === editedAsset.destination), true);
+  assert.deepEqual(fs.readFileSync(editedPath), localEdit);
+  assert.equal(safe.replace.length, assets.length - 1);
+  const manifestAfterSafeUpdate = JSON.parse(fs.readFileSync(destination(root, MANIFEST_PATH), 'utf8'));
+  assert.equal(manifestAfterSafeUpdate.files[editedAsset.destination], hashes[editedAsset.destination]);
+
+  const forced = await update(root, remote, { apply: true, overwrite: true });
+  assert.equal(forced.replace.some(file => file.destination === editedAsset.destination && file.overwritten), true);
+  assert.deepEqual(fs.readFileSync(editedPath), remote.remote.get(editedAsset.source));
+  const backupRelative = `${forced.backup}/${editedAsset.destination.slice('.claude/'.length)}`;
+  assert.deepEqual(fs.readFileSync(destination(root, backupRelative)), localEdit);
+});
+
+test('legacy installs treat untracked differences as conflicts and do not add optional agent roles', async t => {
+  const root = fixture(t);
+  const baseAssets = getAssets(false);
+  seedInstall(root, false, false);
+  const edited = baseAssets[0];
+  fs.writeFileSync(destination(root, edited.destination), 'legacy local file');
+  const remote = createRemoteFetch(baseAssets);
+
+  const result = await update(root, remote, { apply: true });
+
+  assert.equal(result.conflicts.some(file => file.destination === edited.destination), true);
+  assert.equal(result.add.length, 0);
+  assert.equal(remote.requests.length, baseAssets.length + 1);
+  assert.equal(fs.existsSync(destination(root, '.claude/agents/yhostack-implementer.md')), false);
+  assert.equal(fs.readFileSync(destination(root, edited.destination), 'utf8'), 'legacy local file');
+});
+
+test('update refuses a broken manifest before network access or writes', async t => {
+  const root = fixture(t);
+  const file = destination(root, MANIFEST_PATH);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{bad json');
+  const remote = createRemoteFetch(getAssets(false));
+
+  await assert.rejects(update(root, remote, { apply: true }), /Cannot read/);
+  assert.equal(remote.requests.length, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{bad json');
+});

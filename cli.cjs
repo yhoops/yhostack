@@ -4,11 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { version } = require('./package.json');
-
-const skills = [
-  'discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture',
-];
-const roles = ['implementer', 'researcher', 'reviewer'];
+const { getAssets } = require('./tools/assets.cjs');
+const { MANIFEST_PATH, runUpdateCommand, sha256 } = require('./tools/update.cjs');
 
 function assertPath(root, relative) {
   const parts = relative.split('/');
@@ -30,16 +27,7 @@ function assertPath(root, relative) {
 function install(rootArg, apply, agents) {
   const root = fs.realpathSync(path.resolve(rootArg));
   if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
-  const files = [
-    ['SKILL.md', '.claude/skills/yhostack/SKILL.md'],
-    ['tools/yhostack.py', '.claude/skills/yhostack/tools/yhostack.py'],
-    ...skills.map(name => [
-      `skills/yhostack-${name}/SKILL.md`, `.claude/skills/yhostack-${name}/SKILL.md`,
-    ]),
-    ...(agents ? roles.map(name => [
-      `agents/yhostack-${name}.md`, `.claude/agents/yhostack-${name}.md`,
-    ]) : []),
-  ];
+  const files = getAssets(agents).map(({ source, destination }) => [source, destination]);
 
   // Validate every destination before writing any part of an installation.
   const plan = files.map(([source, relative]) => {
@@ -66,23 +54,32 @@ function install(rootArg, apply, agents) {
     fs.mkdirSync(path.dirname(file.destination), { recursive: true });
     fs.writeFileSync(file.destination, file.data, { flag: 'wx' });
   }
+  const manifestPath = path.join(root, ...MANIFEST_PATH.split('/'));
+  assertPath(root, MANIFEST_PATH);
+  if (!fs.existsSync(manifestPath)) {
+    const installedFiles = Object.fromEntries(plan.map(file => [file.relative, sha256(fs.readFileSync(file.destination))]));
+    fs.writeFileSync(manifestPath, `${JSON.stringify({
+      version: 1,
+      repository: 'yhoops/yhostack',
+      ref: 'package',
+      commit: version,
+      files: installedFiles,
+    }, null, 2)}\n`, { flag: 'wx' });
+  }
   console.log('Installed. Open a new project session and use /yhostack.');
   console.log('Project settings, root guidance, and task records were not changed.');
 }
 
-function main(args) {
+async function main(args) {
+  if (args[0] === 'update') return runUpdateCommand(args.slice(1));
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
     console.log(`yhostack ${version}
-Usage: yhostack init [--root <project>] [--apply] [--no-agents]
+Usage: yhostack <init|update> [options]
 
-Installs the skills and three optional agent roles into a Claude Code project.
-Requires an existing project directory. Defaults to the current directory.
-Preview only unless --apply is supplied. Identical files are kept;
-different existing files and linked destination paths are refused.
---no-agents skips role installation; it does not remove existing roles.
-No network requests, settings edits, or automatic project initialization.
-Python 3 is needed only for the separate context/task helper.
-Use --version to print the package version.`);
+init installs the skills and three optional agent roles into a Claude Code project.
+update fetches a pinned commit from GitHub and syncs that project's installed files.
+Use yhostack update --help for update options.
+`);
     return;
   }
   if (args.length === 1 && args[0] === '--version') {
@@ -108,10 +105,8 @@ Use --version to print the package version.`);
   install(root, apply, agents);
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
+main(process.argv.slice(2)).catch(error => {
   console.error(`yhostack: ${error.message}`);
   console.error('Installation stopped. If a write failed, already-created files may remain; inspect them before retrying.');
   process.exitCode = 1;
-}
+});

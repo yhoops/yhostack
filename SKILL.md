@@ -20,7 +20,7 @@ Help the user get the product they mean, not the product an engineer assumes. Th
 First reconstruct current state from the user's latest request, repository, active task record or issue, current diff, and actual verification results. Treat old plans and notes as pointers, not proof. Maintain a concise live view of the goal, phase, workstreams, owners, dependencies, blockers, and next decision. Give the user decision-ready progress, not raw agent transcripts. Then identify the next unmet outcome and continue from there:
 
 1. **Orient:** identify the user's goal, affected area, current state, and relevant project skills/instructions.
-2. **Discover:** if a user-owned product decision is unresolved, ask the next focused plain-language question using `yhostack-discover`. Otherwise skip.
+2. **Discover:** use `yhostack-discover` for open product decisions; confirm the goal and constraints first for complex or unclear requests. Otherwise skip.
 3. **Design:** research a material technical choice or compare a UI prototype only if that decision is unsettled. Reuse existing project skills.
 4. **Implement:** make a coherent, root-cause change that addresses the agreed behavior.
 5. **Verify:** run the check that can establish the user-visible result; if it fails, diagnose and continue rather than declaring done.

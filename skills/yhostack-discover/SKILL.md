@@ -9,7 +9,7 @@ Help the user clarify the product they mean. They do not need engineering vocabu
 
 ## 1. Anchor and map the idea
 
-Restate the original idea in plain language. Identify what is known about the user, situation, pain or opportunity, and intended outcome. Keep this anchor visible throughout the interview. If a proposed branch does not help achieve it, explain why it may be scope creep and set it aside.
+Restate the idea in plain language: user, problem, intended outcome. For complex or ambiguous requests, invite free-form context (background, goals, concerns, constraints); summarize the goal and constraints, then wait for confirmation or correction before detailed discovery. Skip this checkpoint for clear, small changes. Keep the anchor visible; set aside branches that do not serve it as scope creep.
 
 Inspect the repository, existing product behavior, tests, docs, issue tracker, and available skills before asking about facts the environment can answer. Do not ask users to retrieve technical or repository facts.
 
@@ -27,14 +27,7 @@ The tree is a reasoning aid. Persist only the final useful brief, not every ques
 
 Ask one high-value question per turn. Choose the question whose answer most changes the product or unlocks dependent decisions. Do not ask several questions at once merely because they are technically related. After each answer, update the decision tree, preserve settled choices, and ask the next unresolved question. Never make the user repeat an answer already recorded in the conversation or task artifact.
 
-Prefer questions about observable experience:
-
-- What is the user trying to accomplish?
-- What should happen first, and what should happen when it fails?
-- What does “fast,” “simple,” “safe,” or “good-looking” mean in this particular situation?
-- Which trade-off matters to the user, and which can the agent decide from evidence?
-
-Use concrete examples and offer a recommendation with its trade-off when helpful. Do not use jargon as a comprehension test. Do not turn grilling into an endless interview: stop when the smallest useful scope, observable success criteria, important exclusions, and user-owned decisions are clear.
+When the user may be unsure how to answer, offer a few plausible, user-visible options, explain jargon plainly (see below), and recommend one with a brief reason. Leave room for another answer; the options are not exhaustive. Anchor questions in user-observable goals, primary or failure flows, and context-specific meanings of “fast,” “simple,” or “safe.” Avoid endless grilling; stop when scope, observable success criteria, exclusions, and user-owned decisions are clear.
 
 ## 3. Translate jargon into outcomes, not a quiz
 

@@ -44,6 +44,23 @@ The installer adds eight skills, the Python task/context helper, and three agent
 
 Open a new project session after installation and use `/yhostack`. Python 3 is needed only for the context/task helper, not for copying the skills.
 
+### Update a Claude Code project's yhostack files
+
+Run from any directory. The command fetches one pinned commit from GitHub `main` by default (choose another branch or tag with `--ref`) and previews without writing:
+
+```powershell
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app"
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app" --apply
+```
+
+Omit `--root` to use the current directory. Modified files are preserved by default. If you intentionally want to replace them, pass `--overwrite`; existing files are backed up under `.claude/skills/yhostack/.update-backups/` first:
+
+```powershell
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app" --apply --overwrite
+```
+
+New installs record hashes for managed files. Older installs without a manifest are handled conservatively: the updater cannot distinguish prior local edits from old upstream content, so differing files are reported as conflicts and left untouched unless `--overwrite` is explicitly selected. This updates Claude Code project files only; it does not modify project settings, root guidance, or task data. Pi users should continue to use `pi update`.
+
 ## Pi support
 
 Verified with Pi 1.8.0. Pi can install yhostack directly as a native package. From the package checkout's parent directory, install the current local working tree into this project's `.pi/settings.json`:

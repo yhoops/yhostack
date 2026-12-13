@@ -1,0 +1,265 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { getAssets } = require('./assets.cjs');
+
+const REPOSITORY = 'yhoops/yhostack';
+const MANIFEST_PATH = '.claude/skills/yhostack/.yhostack-install.json';
+const MANIFEST_VERSION = 1;
+const HASH_PATTERN = /^[a-f0-9]{64}$/;
+
+function sha256(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+function inspectPath(root, relative, finalType = 'file') {
+  const parts = relative.split('/');
+  let current = root;
+  for (let i = 0; i < parts.length; i++) {
+    current = path.join(current, parts[i]);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (stat.isSymbolicLink()) throw new Error(`Refusing linked path: ${current}`);
+    if (i < parts.length - 1 && !stat.isDirectory()) {
+      throw new Error(`Expected directory: ${current}`);
+    }
+    if (i === parts.length - 1) {
+      if (finalType === 'file' && !stat.isFile()) throw new Error(`Expected regular file: ${current}`);
+      if (finalType === 'directory' && !stat.isDirectory()) throw new Error(`Expected directory: ${current}`);
+    }
+  }
+  return current;
+}
+
+function readManifest(root) {
+  const manifestFile = inspectPath(root, MANIFEST_PATH);
+  if (!manifestFile) return null;
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  } catch (error) {
+    throw new Error(`Cannot read ${MANIFEST_PATH}: ${error.message}`);
+  }
+  if (manifest?.version !== MANIFEST_VERSION || !manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) {
+    throw new Error(`Unsupported or invalid ${MANIFEST_PATH}; no files were changed.`);
+  }
+  for (const [relative, hash] of Object.entries(manifest.files)) {
+    if (relative.startsWith('/') || relative.split('/').includes('..') || !HASH_PATTERN.test(hash)) {
+      throw new Error(`Invalid file entry in ${MANIFEST_PATH}: ${relative}`);
+    }
+  }
+  return manifest;
+}
+
+async function responseOrThrow(fetchImpl, url, label, headers = {}) {
+  const response = await fetchImpl(url, {
+    headers,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    throw new Error(`${label} failed with HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`);
+  }
+  return response;
+}
+
+async function fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets }) {
+  const api = await responseOrThrow(
+    fetchImpl,
+    `${apiBase}/repos/${REPOSITORY}/commits/${encodeURIComponent(ref)}`,
+    `GitHub ref lookup (${ref})`,
+    { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'yhostack-updater' },
+  );
+  const details = await api.json();
+  if (!details || typeof details.sha !== 'string' || !/^[a-f0-9]{40}$/i.test(details.sha)) {
+    throw new Error(`GitHub returned an invalid commit SHA for ref "${ref}".`);
+  }
+  const commit = details.sha;
+  const files = await Promise.all(assets.map(async asset => {
+    const response = await responseOrThrow(
+      fetchImpl,
+      `${rawBase}/${commit}/${asset.source}`,
+      `Download ${asset.source}`,
+    );
+    return { ...asset, content: Buffer.from(await response.arrayBuffer()) };
+  }));
+  return { commit, files };
+}
+
+function safeWrite(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const temporary = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(temporary, content, { flag: 'wx' });
+    fs.renameSync(temporary, filePath);
+  } finally {
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
+}
+
+function makePlan(root, remoteFiles, previous, overwrite) {
+  const priorHashes = previous?.files || {};
+  const plan = { add: [], replace: [], unchanged: [], conflicts: [], deleted: [] };
+  for (const file of remoteFiles) {
+    const destination = inspectPath(root, file.destination);
+    const oldHash = priorHashes[file.destination];
+    const remoteHash = sha256(file.content);
+    if (!destination) {
+      if (oldHash) {
+        plan.deleted.push(file);
+      } else {
+        plan.add.push({ ...file, remoteHash });
+      }
+      continue;
+    }
+    const currentHash = sha256(fs.readFileSync(destination));
+    if (currentHash === remoteHash) {
+      plan.unchanged.push(file);
+    } else if (oldHash && currentHash === oldHash) {
+      plan.replace.push({ ...file, remoteHash, currentHash });
+    } else if (overwrite) {
+      plan.replace.push({ ...file, remoteHash, currentHash, overwritten: true });
+    } else {
+      plan.conflicts.push(file);
+    }
+  }
+  return plan;
+}
+
+function backupReplacements(root, replacements) {
+  if (replacements.length === 0) return null;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupRelative = `.claude/skills/yhostack/.update-backups/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
+  inspectPath(root, backupRelative, 'directory');
+  for (const file of replacements) {
+    const relativeFromClaude = file.destination.slice('.claude/'.length);
+    const backupFileRelative = `${backupRelative}/${relativeFromClaude}`;
+    const backupFile = inspectPath(root, backupFileRelative);
+    if (backupFile) throw new Error(`Backup already exists: ${backupFileRelative}`);
+  }
+  for (const file of replacements) {
+    const relativeFromClaude = file.destination.slice('.claude/'.length);
+    const backupFile = path.join(root, backupRelative, ...relativeFromClaude.split('/'));
+    fs.mkdirSync(path.dirname(backupFile), { recursive: true });
+    fs.copyFileSync(path.join(root, ...file.destination.split('/')), backupFile, fs.constants.COPYFILE_EXCL);
+  }
+  return backupRelative;
+}
+
+async function updateProject({
+  root: rootArg = process.cwd(),
+  ref = 'main',
+  apply = false,
+  overwrite = false,
+  fetchImpl = globalThis.fetch,
+  apiBase = 'https://api.github.com',
+  rawBase = `https://raw.githubusercontent.com/${REPOSITORY}`,
+} = {}) {
+  const root = fs.realpathSync(path.resolve(rootArg));
+  if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
+  if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
+  if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.split('/').includes('..')) {
+    throw new Error(`Invalid GitHub ref: ${ref}`);
+  }
+
+  const previous = readManifest(root);
+  const allAssets = getAssets(true);
+  const baseAssets = getAssets(false);
+  const optionalRoleAssets = allAssets.filter(asset => asset.destination.startsWith('.claude/agents/'));
+  const assets = [
+    ...baseAssets,
+    ...optionalRoleAssets.filter(asset => previous?.files?.[asset.destination] || inspectPath(root, asset.destination)),
+  ];
+  const { commit, files } = await fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets });
+  const plan = makePlan(root, files, previous, overwrite);
+  const summary = { commit, ref, ...plan, applied: false, backup: null };
+  if (!apply) return summary;
+
+  const manifestDestination = inspectPath(root, MANIFEST_PATH);
+  if (manifestDestination) {
+    const manifestHash = sha256(fs.readFileSync(manifestDestination));
+    if (previous && manifestHash !== sha256(Buffer.from(`${JSON.stringify(previous, null, 2)}\n`))) {
+      // Preserve hand-edited metadata; the file hashes themselves remain the safety authority.
+      throw new Error(`${MANIFEST_PATH} was modified; refusing to update metadata.`);
+    }
+  }
+
+  const writes = [...plan.add, ...plan.replace];
+  for (const file of writes) {
+    const destination = inspectPath(root, file.destination);
+    if (file.currentHash) {
+      if (!destination || sha256(fs.readFileSync(destination)) !== file.currentHash) {
+        throw new Error(`${file.destination} changed during update planning; no update was applied.`);
+      }
+    } else if (destination) {
+      throw new Error(`${file.destination} appeared during update planning; no update was applied.`);
+    }
+  }
+
+  summary.backup = backupReplacements(root, plan.replace);
+  const nextFiles = { ...(previous?.files || {}) };
+  for (const file of plan.unchanged) nextFiles[file.destination] = sha256(file.content);
+  for (const file of writes) {
+    safeWrite(path.join(root, ...file.destination.split('/')), file.content);
+    nextFiles[file.destination] = file.remoteHash;
+  }
+  const manifest = {
+    version: MANIFEST_VERSION,
+    repository: REPOSITORY,
+    ref,
+    commit,
+    files: nextFiles,
+  };
+  safeWrite(path.join(root, ...MANIFEST_PATH.split('/')), `${JSON.stringify(manifest, null, 2)}\n`);
+  summary.applied = true;
+  return summary;
+}
+
+function parseArgs(args) {
+  const options = { root: process.cwd(), ref: 'main', apply: false, overwrite: false };
+  const seen = new Set();
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
+    seen.add(flag);
+    if (flag === '--apply') options.apply = true;
+    else if (flag === '--overwrite') options.overwrite = true;
+    else if (flag === '--root' || flag === '--ref') {
+      const value = args[++i];
+      if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
+      options[flag === '--root' ? 'root' : 'ref'] = value;
+    } else if (flag === '--help' || flag === '-h') {
+      options.help = true;
+    } else {
+      throw new Error(`Unknown update option: ${flag}`);
+    }
+  }
+  return options;
+}
+
+async function runUpdateCommand(args) {
+  const options = parseArgs(args);
+  if (options.help) {
+    console.log(`Usage: yhostack update [--root <project>] [--ref <branch-or-tag>] [--apply] [--overwrite]
+
+Fetches a pinned commit from https://github.com/${REPOSITORY} and updates Claude Code project files.
+Preview only unless --apply is supplied. Locally modified files are preserved unless --overwrite is supplied;
+when overwritten, existing managed files are copied to .claude/skills/yhostack/.update-backups/.`);
+    return;
+  }
+  const summary = await updateProject(options);
+  console.log(`yhostack update | ${summary.applied ? 'Applied' : 'Preview'} | ${summary.ref} @ ${summary.commit}`);
+  for (const category of ['add', 'replace', 'unchanged', 'conflicts', 'deleted']) {
+    for (const file of summary[category]) {
+      const action = category === 'add' ? 'Add' : category === 'replace' ? (file.overwritten ? 'Overwrite (backup)' : 'Update') : category === 'unchanged' ? 'Keep' : category === 'conflicts' ? 'Preserve local edit' : 'Preserve deleted file';
+      console.log(`${action} ${file.destination}`);
+    }
+  }
+  if (summary.backup) console.log(`Backup: ${summary.backup}`);
+  if (!summary.applied) console.log('No files written. Add --apply to update.');
+  else if (summary.conflicts.length) console.log('Some locally modified files were preserved. Review the list; use --apply --overwrite only if you want to replace them.');
+  else console.log('Update complete.');
+}
+
+module.exports = { MANIFEST_PATH, parseArgs, runUpdateCommand, sha256, updateProject };

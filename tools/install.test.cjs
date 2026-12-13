@@ -96,6 +96,9 @@ test('packed npm package installs a working command with all bundled assets', t 
   const packedPaths = new Set(metadata.files.map(file => file.path));
   assert.equal(packedPaths.has('README.md'), true);
   assert.equal(packedPaths.has('README-en.md'), true);
+  assert.equal(packedPaths.has('tools/assets.cjs'), true);
+  assert.equal(packedPaths.has('tools/update.cjs'), true);
+  assert.equal(packedPaths.has('tools/update.test.cjs'), false);
   assert.match(fs.readFileSync(path.join(source, 'README.md'), 'utf8'), /简体中文（默认）.*README-en\.md/);
   assert.match(fs.readFileSync(path.join(source, 'README-en.md'), 'utf8'), /简体中文（默认）.*README\.md/);
   assert.equal(metadata.files.some(file => file.path.startsWith('.git/')), false);

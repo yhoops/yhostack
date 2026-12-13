@@ -82,9 +82,26 @@ node ./yhostack/cli.cjs init --root "C:/projects/my-app" --apply
 安装后，在该项目开启新会话，使用 `/yhostack`。
 
 - Claude Code 安装内容：主入口、七个专项技能、任务辅助脚本、三个助手角色。加 `--no-agents` 可以不安装助手角色。
-- 不会改动你的项目设置、根目录说明或任务记录。安装技能不要求 Python；使用任务和上下文辅助脚本时才需要 Python 3。
-- 重复安装会保留相同文件；遇到内容不同的同名文件，会在复制前停止并指出位置，不强行覆盖。更新旧版时，需要先比较、备份，再由你决定移开哪些旧文件。
+- 安装不会改动项目设置、根目录说明或任务记录；复制技能不需要 Python，只有任务和上下文辅助脚本需要 Python 3。重复安装会保留完全相同的文件；遇到内容不同的同名文件，会在复制前停止，不强行覆盖。
 - 为避免写到意外位置，安装目录中的链接或目录类型错误也会被拒绝。安装时不要同时修改目标目录；若遇到磁盘或权限错误，可能已有部分文件写入，检查后可再次运行补齐。
+
+### 更新 Claude Code 项目中的 yhostack
+
+在目标项目目录之外执行。命令会从 GitHub 获取 `main` 当前提交（可用 `--ref` 指定分支或标签），默认只预览，不写文件：
+
+```powershell
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app"
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app" --apply
+```
+
+当前目录就是目标项目时可以省略 `--root`。若预览显示本地修改冲突，默认更新会保留这些文件；确认要用 GitHub 版本替换时，显式加 `--overwrite`：
+
+```powershell
+npm exec --yes --package=github:yhoops/yhostack -- yhostack update --root "C:/projects/my-app" --apply --overwrite
+```
+
+被替换的现有文件会先备份到 `.claude/skills/yhostack/.update-backups/`。新安装会记录各文件哈希；旧安装没有记录时，更新器无法推断哪些差异是你的修改，因此会保守地标为冲突。该命令只更新 Claude Code 项目文件，不改项目设置、根目录说明或任务数据。Pi 项目继续使用 `pi update`。
+
 ## 在 Pi 中安装
 
 已在 Pi 1.8.0 验证。Pi 可以把 yhostack 作为原生扩展包装进项目。在工程包的上一级目录运行下面命令，会把它登记在当前项目的 `.pi/settings.json`：
