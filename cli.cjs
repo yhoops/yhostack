@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { version } = require('./package.json');
+
+const skills = [
+  'discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture',
+];
+const roles = ['implementer', 'researcher', 'reviewer'];
+
+function assertPath(root, relative) {
+  const parts = relative.split('/');
+  let current = root;
+  for (let i = 0; i < parts.length; i++) {
+    current = path.join(current, parts[i]);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (stat.isSymbolicLink()) throw new Error(`Refusing linked path: ${current}`);
+    if (i < parts.length - 1 && !stat.isDirectory()) {
+      throw new Error(`Expected directory: ${current}`);
+    }
+    if (i === parts.length - 1 && !stat.isFile()) {
+      throw new Error(`Expected regular file: ${current}`);
+    }
+  }
+}
+
+function install(rootArg, apply, agents) {
+  const root = fs.realpathSync(path.resolve(rootArg));
+  if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
+  const files = [
+    ['SKILL.md', '.claude/skills/yhostack/SKILL.md'],
+    ['tools/yhostack.py', '.claude/skills/yhostack/tools/yhostack.py'],
+    ...skills.map(name => [
+      `skills/yhostack-${name}/SKILL.md`, `.claude/skills/yhostack-${name}/SKILL.md`,
+    ]),
+    ...(agents ? roles.map(name => [
+      `agents/yhostack-${name}.md`, `.claude/agents/yhostack-${name}.md`,
+    ]) : []),
+  ];
+
+  // Validate every destination before writing any part of an installation.
+  const plan = files.map(([source, relative]) => {
+    assertPath(root, relative);
+    const data = fs.readFileSync(path.join(__dirname, source));
+    const destination = path.join(root, relative);
+    const exists = fs.existsSync(destination);
+    if (exists && !fs.readFileSync(destination).equals(data)) {
+      throw new Error(`Existing file differs: ${destination}\nNo files written. Compare and back up this file before replacing it; there is no force-overwrite option.`);
+    }
+    return { relative, destination, data, exists };
+  });
+
+  console.log(`yhostack ${version} | ${apply ? 'Install' : 'Preview'} | ${root}`);
+  for (const file of plan) {
+    console.log(`${file.exists ? 'Keep' : 'Add '} ${file.relative}`);
+  }
+  if (!apply) {
+    console.log('No files written. Add --apply to install.');
+    return;
+  }
+  for (const file of plan.filter(file => !file.exists)) {
+    assertPath(root, file.relative);
+    fs.mkdirSync(path.dirname(file.destination), { recursive: true });
+    fs.writeFileSync(file.destination, file.data, { flag: 'wx' });
+  }
+  console.log('Installed. Open a new project session and use /yhostack.');
+  console.log('Project settings, root guidance, and task records were not changed.');
+}
+
+function main(args) {
+  if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
+    console.log(`yhostack ${version}
+Usage: yhostack init [--root <project>] [--apply] [--no-agents]
+
+Installs the skills and three optional agent roles into a Claude Code project.
+Requires an existing project directory. Defaults to the current directory.
+Preview only unless --apply is supplied. Identical files are kept;
+different existing files and linked destination paths are refused.
+--no-agents skips role installation; it does not remove existing roles.
+No network requests, settings edits, or automatic project initialization.
+Python 3 is needed only for the separate context/task helper.
+Use --version to print the package version.`);
+    return;
+  }
+  if (args.length === 1 && args[0] === '--version') {
+    console.log(version);
+    return;
+  }
+  if (args[0] !== 'init') throw new Error('Unknown command. Use yhostack --help.');
+  let root = process.cwd();
+  let apply = false;
+  let agents = true;
+  const seen = new Set();
+  for (let i = 1; i < args.length; i++) {
+    const flag = args[i];
+    if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
+    seen.add(flag);
+    if (flag === '--apply') apply = true;
+    else if (flag === '--no-agents') agents = false;
+    else if (flag === '--root') {
+      root = args[++i];
+      if (!root || root.startsWith('--')) throw new Error('--root requires a project path');
+    } else throw new Error(`Unknown option: ${flag}`);
+  }
+  install(root, apply, agents);
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  console.error(`yhostack: ${error.message}`);
+  console.error('Installation stopped. If a write failed, already-created files may remain; inspect them before retrying.');
+  process.exitCode = 1;
+}

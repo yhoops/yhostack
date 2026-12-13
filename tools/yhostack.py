@@ -305,6 +305,10 @@ updated: {stamp}
 
 <!-- Keep only unresolved choices and durable decisions relevant to this task. -->
 
+## Work breakdown
+
+<!-- For multi-part features only: user-visible slices, owner, true blockers, acceptance checks, and ready work. Skip for small tasks. -->
+
 ## Current progress
 
 <!-- Replace this summary at milestones. Do not append a session diary. -->

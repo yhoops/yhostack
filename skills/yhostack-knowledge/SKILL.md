@@ -36,8 +36,14 @@ For a large or multi-package project:
 
 When inspecting guidance, search for conflicting versions and stale references. Update the existing canonical artifact instead of writing a parallel “latest” document. If the right owner or location is unclear, inspect the module and its maintainers before creating a new hierarchy.
 
+## Build a map, not a miniature copy of the project
+
+For a very large codebase, keep any always-loaded project overview as a compact navigation map: what the system does, its major boundaries and owners, critical invariants, the entry points for common checks, and where task-specific guidance lives. It should route an agent to authoritative sources, not claim to encode the whole project.
+
+Load understanding progressively: start with the map and task record, inspect the target paths and their scoped guidance, then follow relevant callers, tests, schemas, and runtime behavior. A fixed context budget such as 1k tokens can be a useful goal for the map, but it cannot guarantee complete understanding of a huge codebase. Measure success by whether the map reliably leads to the right sources and checks without loading unrelated domains. Keep module-level knowledge with its owner and load it only when relevant.
+
 ## Keep the system lean over time
 
-After a meaningful task, ask only: did we learn something future work needs, and can a stronger source enforce it? Update knowledge only when the answer is yes. Do not save transcripts or chronological session diaries as project truth.
+After a meaningful task, ask only: did we learn something future work needs, and can a stronger source enforce it? Update knowledge only when the answer is yes. Do not save transcripts or chronological session diaries as project truth. Keep temporary recovery checkpoints in the task tracker and archive them when complete; do not promote ordinary task progress into permanent project guidance.
 
 When agent instructions accumulate, inventory each claim, delete duplicates and claims already enforced by code, convert recurring mistakes into checks, and test surviving instructions against representative work. Remove text that does not improve outcomes. Keep attribution and license notices when directly adapting third-party material.

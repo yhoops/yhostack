@@ -5,16 +5,26 @@ description: Initialize yhostack safely in a project and route future work to on
 
 # Yhostack Init
 
-Use the bundled `tools/yhostack.py` helper. It uses only Python's standard library.
+This skill covers two separate operations:
 
-## Safe project onboarding
+- `yhostack init` installs the skills and optional agent role prompts into a Claude Code project. The npm package supplies this command; see the repository README for local installation and usage.
+- The bundled `tools/yhostack.py` helper optionally creates yhostack's project context/task configuration. It uses only Python's standard library and is not the skills installer.
 
-1. Confirm the target project root and inspect its existing top-level instructions, package layout, task system, and `.yhostack` directory.
-2. Run `yhostack.py --root <project> init` first. This is a preview and makes no changes. Show what it found.
-3. If the user asked to initialize yhostack, apply the preview with `init --apply`. It creates only `.yhostack/config.json` and active/archive task directories. It does not create, overwrite, or merge root `AGENTS.md`, `CLAUDE.md`, skill files, package specs, or existing config.
+## Install skills into a project
+
+1. Confirm the target project root and inspect its existing `.claude/skills/yhostack` and `.claude/agents/yhostack-*` destinations before running the installer.
+2. Run `yhostack init --root <project>` first. This is a preview and makes no changes.
+3. If the user asked to install the skills, apply the same plan with `--apply`. The installer includes the main entry, seven focused skills, the helper script, and agent roles unless `--no-agents` is selected. It does not edit project settings, root guidance, or task data. Identical files are kept; differing destination files are refused, not overwritten.
+4. If a destination conflicts, explain the affected path and ask for the appropriate resolution. Do not remove or overwrite the user's file to force installation.
+
+## Optional project context/task setup
+
+1. Inspect the project's top-level instructions, package layout, existing task system, and `.yhostack` configuration.
+2. Run `python .claude/skills/yhostack/tools/yhostack.py --root <project> init` for a preview. It creates no files.
+3. Only if the user wants local context/task support and the preview is acceptable, run `init --apply`. This creates only `.yhostack/config.json` and active/archive task directories. It does not create, overwrite, or merge root `AGENTS.md`, `CLAUDE.md`, skill files, package specs, or existing config.
 4. If an existing config is present, inspect and preserve it. Never regenerate it from defaults.
 
-Keep onboarding reversible and small. Do not automatically write agent instructions into the project. Existing instructions and skills stay authoritative unless the user asks to change them.
+Keep onboarding reversible and small. Existing instructions and skills stay authoritative unless the user asks to change them.
 
 ## Route context for a task
 

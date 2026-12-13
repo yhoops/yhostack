@@ -111,6 +111,8 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(create.returncode, 0, create.stderr)
         self.assertEqual(create_again.returncode, 0, create_again.stderr)
         self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
+        self.assertIn("## Work breakdown", first_contents)
+        self.assertIn("Skip for small tasks", first_contents)
         self.assertIn("already exists", create_again.stdout.lower())
 
         archive = self.run_cli("task", "archive", "--slug", "payment-export")
