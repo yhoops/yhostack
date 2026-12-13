@@ -31,7 +31,13 @@ Use an AI coding environment that supports skills. Project installation for Clau
 
 ### 1. Set up the local command
 
-If you have a local checkout, run this from the directory containing the `yhostack` folder:
+No clone is required. Install directly from the repository's default branch:
+
+```sh
+npm install -g git+https://github.com/yhoops/yhostack.git
+```
+
+This follows the default branch. To pin a version, append its release tag to the URL (for example, `#vX.Y.Z`). Alternatively, install from a local checkout by running this from the directory containing the `yhostack` folder:
 
 ```sh
 npm install -g ./yhostack

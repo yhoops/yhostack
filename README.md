@@ -31,7 +31,13 @@
 
 ### 1. 准备本地命令
 
-已有本仓库的本地副本时，在包含 `yhostack` 文件夹的上一级目录运行：
+不需要先克隆仓库；可直接从 GitHub 仓库默认分支安装：
+
+```sh
+npm install -g git+https://github.com/yhoops/yhostack.git
+```
+
+此命令跟随默认分支；需要固定版本时，可将 URL 末尾替换为对应的 release tag（例如 `#vX.Y.Z`）。也可在包含本地 `yhostack` 文件夹的上一级目录安装：
 
 ```sh
 npm install -g ./yhostack
