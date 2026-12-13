@@ -30,7 +30,7 @@ function isolatedUserRun(root, ...args) {
   });
 }
 
-for (const platform of ['claude', 'omp']) {
+for (const platform of ['claude', 'omp', 'codex']) {
   test(`user scope ${platform} previews without creating directories and installs at the Agent root`, t => {
     const { root } = fixture(t);
     const target = path.join(root, 'new user root');
@@ -45,7 +45,7 @@ for (const platform of ['claude', 'omp']) {
     for (const asset of getAssets(true, platform, 'user')) {
       assert.deepEqual(fs.readFileSync(path.join(target, asset.destination)), fs.readFileSync(path.join(source, asset.source)));
     }
-    assert.equal(fs.existsSync(path.join(target, `.${platform === 'claude' ? 'claude' : 'omp'}`)), false);
+    assert.equal(fs.existsSync(path.join(target, `.${platform === 'claude' ? 'claude' : platform === 'omp' ? 'omp' : 'agents'}`)), false);
     const manifest = JSON.parse(fs.readFileSync(path.join(target, manifestPathFor(platform, 'user')), 'utf8'));
     for (const asset of getAssets(true, platform, 'user')) {
       assert.equal(manifest.files[asset.destination], sha256(fs.readFileSync(path.join(target, asset.destination))));
@@ -81,6 +81,19 @@ test('project scope can select both Agents using the current working directory',
   assert.equal(fs.existsSync(path.join(root, '.omp/skills/yhostack/SKILL.md')), true);
   assert.equal(fs.existsSync(path.join(root, 'Claude user')), false);
   assert.equal(fs.existsSync(path.join(root, 'OMP user')), false);
+});
+
+test('Codex project installation creates discoverable skills and uses the native invocation', t => {
+  const { root, run } = fixture(t);
+  const result = run('--platform', 'codex', '--apply');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /invoke \$yhostack/);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack-init/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/tools/yhostack.py')), true);
+  assert.equal(fs.existsSync(path.join(root, '.agents/commands/yhostack.md')), false);
+  assert.equal(fs.existsSync(path.join(root, 'AGENTS.md')), false);
+  assert.equal(installedVersion(root, 'codex').version, `v${packageVersion}`);
 });
 
 test('a conflict in the second selected Agent prevents writes to the first', t => {
@@ -246,7 +259,7 @@ test('installs native oh-my-pi skills, command, restricted agents, and a manifes
 test('init help describes platform selection and invalid platform does not write files', t => {
   const { root, run } = fixture(t);
   const help = spawnSync(process.execPath, [path.join(source, 'cli.cjs'), 'init', '--help'], { encoding: 'utf8' });
-  assert.match(help.stdout, /--platform <claude\|omp>/);
+  assert.match(help.stdout, /--platform <claude\|omp\|codex>/);
   assert.equal(run('--platform', 'unknown', '--apply').status, 1);
   assert.deepEqual(fs.readdirSync(root), []);
 });

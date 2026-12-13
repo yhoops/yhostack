@@ -10,6 +10,7 @@ const MANIFEST_PATH = '.claude/skills/yhostack/.yhostack-install.json';
 const MANIFEST_PATHS = {
   claude: MANIFEST_PATH,
   omp: '.omp/.yhostack-install.json',
+  codex: '.agents/skills/yhostack/.yhostack-install.json',
 };
 const MANIFEST_VERSION = 1;
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
@@ -31,7 +32,7 @@ function compareVersions(left, right) {
 }
 
 function installedVersion(rootArg, platform, scope = 'project') {
-  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude or omp.');
+  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude, omp, or codex.');
   const rootPath = resolveRoot(platform || 'claude', scope, rootArg);
   const root = scope === 'user' && !fs.existsSync(rootPath) ? rootPath : fs.realpathSync(rootPath);
   const platforms = platform ? [platform] : Object.keys(MANIFEST_PATHS);
@@ -39,7 +40,7 @@ function installedVersion(rootArg, platform, scope = 'project') {
     .map(name => ({ platform: name, manifest: readManifest(root, manifestPathFor(name, scope)) }))
     .filter(item => item.manifest);
   if (installed.length > 1) {
-    throw new Error('Both Claude Code and OMP installations were found; select one with --platform.');
+    throw new Error('Multiple yhostack installations were found; select one with --platform.');
   }
   if (installed.length === 0) {
     return { installed: false, platform: platform || 'unknown', version: null, ref: null, commit: null };
@@ -121,7 +122,7 @@ function manifestPathFor(platform, scope = 'project') {
   const manifestPath = MANIFEST_PATHS[platform];
   if (!manifestPath) throw new Error(`Unsupported platform: ${platform}`);
   if (!['project', 'user'].includes(scope)) throw new Error(`Unsupported scope: ${scope}`);
-  return scope === 'user' ? manifestPath.replace(/^\.(claude|omp)\//, '') : manifestPath;
+  return scope === 'user' ? manifestPath.replace(/^\.(claude|omp|agents)\//, '') : manifestPath;
 }
 
 function readManifest(root, manifestPath) {
@@ -221,8 +222,10 @@ function makePlan(root, remoteFiles, previous, overwrite) {
 function backupReplacements(root, replacements, platform, scope) {
   if (replacements.length === 0) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const managedRoot = scope === 'user' ? '' : platform === 'omp' ? '.omp/' : '.claude/';
-  const backupRoot = `${managedRoot}${platform === 'omp' ? '.update-backups' : 'skills/yhostack/.update-backups'}`;
+  const managedRoot = scope === 'user' ? '' : platform === 'omp' ? '.omp/' : platform === 'codex' ? '.agents/' : '.claude/';
+  const backupRoot = platform === 'omp'
+    ? `${managedRoot}.update-backups`
+    : `${managedRoot}skills/yhostack/.update-backups`;
   const backupRelative = `${backupRoot}/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
   inspectPath(root, backupRelative, 'directory');
   for (const file of replacements) {
@@ -251,11 +254,11 @@ async function updateProject({
   apiBase = 'https://api.github.com',
   rawBase = `https://raw.githubusercontent.com/${REPOSITORY}`,
 } = {}) {
-  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude or omp.');
+  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude, omp, or codex.');
   const root = fs.realpathSync(resolveRoot(platform || 'claude', scope, rootArg));
   if (!fs.statSync(root).isDirectory()) throw new Error(`Not an installation directory: ${root}`);
   if (!platform) platform = installedVersion(root).platform;
-  if (platform === 'unknown') throw new Error('No Claude Code or OMP installation manifest found; install yhostack first.');
+  if (platform === 'unknown') throw new Error('No yhostack installation manifest found; install yhostack first.');
   if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
   const release = ref ? null : await latestRelease({ fetchImpl, apiBase });
   if (!ref && !release) throw new Error('No stable GitHub release is published yet; specify --ref to update from a branch or tag.');
@@ -335,7 +338,7 @@ function parseArgs(args) {
     }
     else if (flag === '--platform') {
       const value = args[++i];
-      if (!['claude', 'omp'].includes(value)) throw new Error('--platform must be claude or omp');
+      if (!['claude', 'omp', 'codex'].includes(value)) throw new Error('--platform must be claude, omp, or codex');
       options.platform = value;
     }
     else if (flag === '--root' || flag === '--ref') {
@@ -355,7 +358,7 @@ function parseArgs(args) {
 async function runUpdateCommand(args) {
   const options = parseArgs(args);
   if (options.help) {
-    console.log(`Usage: yhostack update [--scope <project|user>] [--platform <claude|omp>] [--root <directory>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
+    console.log(`Usage: yhostack update [--scope <project|user>] [--platform <claude|omp|codex>] [--root <directory>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
 
 Updates managed installation files from the latest stable GitHub release. User scope requires --platform.
 Use --ref to select another branch or tag.

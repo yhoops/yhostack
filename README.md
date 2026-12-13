@@ -10,10 +10,10 @@
 
 ## 一个入口，从当前状态继续
 
-安装后，在项目会话里输入 `/yhostack`，再说出你的目标。例如：
+安装后，在项目会话里调用 yhostack 技能，再说出你的目标。Codex 使用 `$yhostack`，支持斜杠命令的环境使用 `/yhostack`。例如：
 
 ```text
-/yhostack 我想做一个整理阅读笔记的工具。
+$yhostack 我想做一个整理阅读笔记的工具。
 先帮我找到最值得解决的问题，再确定第一版。
 ```
 
@@ -27,7 +27,7 @@
 
 ## 快速开始
 
-需要支持技能加载的 AI 编程环境。Claude Code 与 oh-my-pi 安装使用 **Node.js 22+ 和 npm**；Python 3 只用于可选的任务与上下文辅助工具，不是复制技能的前提。
+需要支持 Agent Skills 的 AI 编程环境。安装器支持 Claude Code、oh-my-pi（OMP）和 Codex，使用 **Node.js 22+ 和 npm**；Python 3 只用于可选的任务与上下文辅助工具。Magpie 的 Library 可管理这些兼容技能并分发给 Codex。
 
 ### 1. 准备本地命令
 
@@ -53,7 +53,7 @@ npm install -g ./yhostack
 yhostack init
 ```
 
-依次选择**当前工作目录（项目级）**或 **Agent 根目录（用户级，跨项目）**，再选择 **Claude Code、oh-my-pi（OMP）或两者**。安装器展示每个目标目录和文件列表，确认后才写入；拒绝确认或取消不会写文件。
+依次选择**当前工作目录（项目级）**或 **Agent 根目录（用户级，跨项目）**，再选择 **Claude Code、oh-my-pi（OMP）、Codex 或全部**。安装器展示每个目标目录和文件列表，确认后才写入；拒绝确认或取消不会写文件。
 
 也可以直接传参数。项目目录必须已存在；用户级目录可以由安装器创建。参数命令默认只预览，加 `--apply` 才安装。
 
@@ -68,6 +68,7 @@ yhostack init --scope user --platform claude,omp --apply
 
 - Claude Code 默认安装到 [`~/.claude/`](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope)，遵循 `CLAUDE_CONFIG_DIR`。
 - OMP 默认安装到 [`~/.omp/agent/`](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md)，遵循 `PI_CONFIG_DIR`、默认配置下的 `PI_CODING_AGENT_DIR` 和 `OMP_PROFILE`（兼容 `PI_PROFILE`）。
+- Codex 默认安装到 `~/.agents/skills/`；项目级技能安装到 `.agents/skills/`，无需生成或覆盖项目 `AGENTS.md`。Codex 中用 `$yhostack` 调用总协调，用 `$yhostack-init` 等名称显式选择专项技能。
 - `--scope user --platform omp --root "C:/agent-config"` 将技能、命令和角色直接写到指定 Agent 根目录，不再嵌套 `.omp/`。自定义 `--root` 每次只能选择一个 Agent；安装器不会修改 Agent 配置来启用这个自定义目录。
 
 #### Claude Code
@@ -81,12 +82,35 @@ yhostack init --root "C:/projects/my-app" --apply
 
 #### oh-my-pi
 
+
 ```sh
 yhostack init --platform omp --root "C:/projects/my-app"
 yhostack init --platform omp --root "C:/projects/my-app" --apply
 ```
 
 技能、命令、可选代理和辅助工具安装到项目的 `.omp/`。可在目标项目中用 `omp skill list` 检查技能发现结果。
+
+#### Codex 与 Magpie
+
+Codex 可直接发现项目的 `.agents/skills/`，用户级默认技能目录为 `~/.agents/skills/`。先预览，再应用：
+
+```sh
+yhostack init --platform codex --root "C:/projects/my-app"
+yhostack init --platform codex --root "C:/projects/my-app" --apply
+yhostack init --scope user --platform codex
+yhostack init --scope user --platform codex --apply
+```
+
+Codex 使用 `$yhostack` 和 `$yhostack-<name>` 的技能调用语法，并通过自身的子代理能力并行工作；安装器不写 Codex 设置、项目 `AGENTS.md` 或自定义角色文件。更新、版本查询使用同样的 `--platform codex`。
+
+Magpie 不是独立 Agent 平台，而是可把技能交给 Codex 的管理器。最稳妥的用户级路径是先安装到 Codex 的共享技能目录，再交给 Magpie 接管：
+
+```sh
+yhostack init --scope user --platform codex --apply
+magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture
+```
+
+也可以在 Magpie **Library → Skills** 中添加本仓库的 `skills/yhostack/` 和七个 `skills/yhostack-*` 文件夹，并勾选 Codex；Library 会按 Codex 的技能目录同步。项目级使用时，先把技能导入 Magpie，再运行 `magpie library project add <project>` 与 `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`。不要同时让 Magpie 与 `yhostack init` 管理同一批目录，避免来源冲突。参见 [Magpie Library 文档](https://usemagpie.ai/docs/library) 与 [Codex Skills 文档](https://developers.openai.com/codex/build-skills)。
 
 #### Pi
 
@@ -106,9 +130,9 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 ### 3. 开始第一个任务
 
-安装后，在目标项目开启新会话，输入 `/yhostack` 和你的需求。无需先记住专项技能名称。
+安装后，在目标项目开启新会话并调用技能：Codex 使用 `$yhostack`，支持斜杠命令的环境使用 `/yhostack`。无需先记住专项技能名称。
 
-**安装边界：** Claude Code / OMP 的项目级与用户级安装都不修改设置、根目录指导文件或任务数据；默认包含总入口、七个专项技能、按需 README 指南、辅助工具与三个助手角色，`--no-agents` 可跳过角色。相同文件保留，不同内容的同名文件、无效安装清单或链接路径会使安装停止；选择两者时先检查所有目标，任何目标冲突都不写入。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
+**安装边界：** Claude Code / OMP / Codex 的项目级与用户级安装都不修改设置、根目录指导文件或任务数据；默认包含总入口、七个专项技能与辅助工具；Claude Code / OMP 还包含三个可选助手角色，`--no-agents` 可跳过这些角色。相同文件保留，不同内容的同名文件、无效安装清单或链接路径会使安装停止；选择多个 Agent 时先检查所有目标，任何目标冲突都不写入。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
 
 ## 工作方式
 
@@ -134,7 +158,7 @@ README 同样兼顾表达和维护：先使用适用专项技能；没有时读�
 
 ## 按需能力
 
-**`/yhostack` 是唯一总入口，以下是它按需使用的工作流，不是每次都要执行的清单。**
+**yhostack 技能是唯一总入口；按需工作流由它选择，不是每次都要执行的清单。**
 
 | 需要解决的问题 | 对应工作流 |
 | --- | --- |
@@ -153,7 +177,7 @@ README 同样兼顾表达和维护：先使用适用专项技能；没有时读�
 ## 更新与维护
 
 <details>
-<summary><strong>更新 Claude Code / OMP 项目级或用户级文件</strong></summary>
+<summary><strong>更新 Claude Code / OMP / Codex 项目级或用户级文件</strong></summary>
 
 先查看本地 CLI 和项目安装版本，再检查 GitHub 最新稳定版：
 
@@ -162,7 +186,7 @@ yhostack version --root "C:/projects/my-app"
 yhostack check --root "C:/projects/my-app"
 ```
 
-省略 `--root` 则使用当前目录；Claude Code 与 OMP 安装都能自动识别，如项目同时存在两种安装则用 `--platform claude` 或 `--platform omp` 指定。`version` 不联网；`check` 查询 GitHub 最新正式 Release（`vMAJOR.MINOR.PATCH`），没有发布或网络失败时不会假报最新。Pi 包不写入 Claude/OMP 安装清单，版本查询由 Pi 自身包管理；使用 `pi update` 更新。
+省略 `--root` 则使用当前目录；Claude Code、OMP 与 Codex 安装都能自动识别，如项目同时存在多个安装则用 `--platform claude`、`--platform omp` 或 `--platform codex` 指定。`version` 不联网；`check` 查询 GitHub 最新正式 Release（`vMAJOR.MINOR.PATCH`），没有发布或网络失败时不会假报最新。Pi 包不写入这些安装清单，版本查询由 Pi 自身包管理；使用 `pi update` 更新。
 
 `update` 默认直接将目标项目中的技能、命令和辅助文件更新到最新稳定 Release；不会更新全局安装的 CLI。本地 CLI 需要通过原安装渠道升级。稳定版本使用 `vMAJOR.MINOR.PATCH` tag，并发布对应的 GitHub Release。先用 `--dry-run` 预览；确认后再执行更新：
 
@@ -186,8 +210,9 @@ yhostack update --scope user --platform omp
 
 - Claude Code：`.claude/skills/yhostack/.update-backups/`
 - OMP：`.omp/.update-backups/`
+- Codex：`.agents/skills/yhostack/.update-backups/`
 
-用户级备份使用相同相对布局，直接位于选中的 Agent 根目录下（Claude Code 的 `skills/yhostack/.update-backups/`、OMP 的 `.update-backups/`）。
+用户级备份使用相同相对布局，直接位于选中的 Agent 根目录下（Claude Code 与 Codex 的 `skills/yhostack/.update-backups/`、OMP 的 `.update-backups/`）。
 
 旧安装没有哈希记录时，差异保守地视为本地修改。更新不改项目设置、根指导或任务数据。
 
@@ -209,7 +234,7 @@ python ./yhostack/tools/yhostack.py --root <项目路径> task archive --slug ex
 
 `init` 只预览，加 `--apply` 才创建最小配置和任务目录，不生成根指导文件。`context` 显式查找目标路径适用的项目指导和规则，不是自动上下文钩子。已有任务系统时沿用它，不另建平行记录。
 
-安装后的工具位置：Claude Code 为 `.claude/skills/yhostack/tools/yhostack.py`，OMP 为 `.omp/yhostack/tools/yhostack.py`。
+安装后的工具位置：Claude Code 为 `.claude/skills/yhostack/tools/yhostack.py`，OMP 为 `.omp/yhostack/tools/yhostack.py`，Codex 为 `.agents/skills/yhostack/tools/yhostack.py`。
 
 </details>
 

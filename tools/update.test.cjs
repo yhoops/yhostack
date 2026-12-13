@@ -85,7 +85,7 @@ function update(root, remote, options = {}) {
   });
 }
 
-for (const platform of ['claude', 'omp']) {
+for (const platform of ['claude', 'omp', 'codex']) {
   test(`user scope ${platform} checks and updates managed assets with backups in the user root`, async t => {
     const root = fixture(t);
     const assets = getAssets(true, platform, 'user');
@@ -115,7 +115,7 @@ for (const platform of ['claude', 'omp']) {
       assert.deepEqual(fs.readFileSync(destination(root, `${updated.backup}/${asset.destination}`)), fs.readFileSync(path.join(source, asset.source)));
     }
     assert.equal(installedVersion(root, platform, 'user').version, 'v0.2.0');
-    assert.equal(fs.existsSync(destination(root, platform === 'claude' ? '.claude' : '.omp')), false);
+    assert.equal(fs.existsSync(destination(root, platform === 'claude' ? '.claude' : platform === 'omp' ? '.omp' : '.agents')), false);
     const repeated = await updateProject({ ...options, apply: true });
     assert.equal(repeated.replace.length, 0);
     assert.equal(repeated.add.length, 0);
@@ -135,6 +135,7 @@ test('maintenance requires one explicit Agent for user scope and parses scope wi
   assert.equal(parseArgs(['--scope', 'user', '--platform', 'omp']).scope, 'user');
   assert.equal(parseArgs([]).scope, 'project');
   assert.throws(() => parseArgs(['--scope', 'other']), /--scope must/);
+  assert.equal(parseArgs(['--platform', 'codex']).platform, 'codex');
   assert.throws(() => installedVersion(root, null, 'user'), /requires --platform/);
   await assert.rejects(updateProject({ root, scope: 'user', platform: null }), /requires --platform/);
   assert.deepEqual(fs.readdirSync(root), []);

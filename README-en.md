@@ -10,10 +10,10 @@ An AI engineering skill pack for solo developers. You decide the problem and the
 
 ## One entry point, from where you are
 
-After installation, enter `/yhostack` in your project session and describe your goal. For example:
+After installation, invoke the yhostack skill using your host's native syntax and describe your goal. In Codex, use `$yhostack`. For example:
 
 ```text
-/yhostack I want to build a tool for organizing reading notes.
+$yhostack I want to build a tool for organizing reading notes.
 Help me identify the most useful problem before defining the first version.
 ```
 
@@ -27,7 +27,7 @@ This is an invocation example, not a demonstrated result. Bring an existing scre
 
 ## Quick start
 
-Use an AI coding environment that supports skills. Installation for Claude Code and oh-my-pi requires **Node.js 22+ and npm**. Python 3 is needed only for the optional task/context helper, not for copying skills.
+Use an AI coding environment that supports Agent Skills. The installer supports Claude Code, oh-my-pi (OMP), and Codex; installation requires **Node.js 22+ and npm**. Python 3 is needed only for the optional task/context helper. Magpie's Library can manage these skills and distribute them to Codex.
 
 ### 1. Set up the local command
 
@@ -53,7 +53,7 @@ Run in a terminal:
 yhostack init
 ```
 
-Choose the **current working directory (project scope)** or **Agent user root (across projects)**, then **Claude Code, oh-my-pi (OMP), or both**. The installer shows every target directory and file before asking for confirmation. Declining or cancelling writes nothing.
+Choose the **current working directory (project scope)** or **Agent user root (across projects)**, then **Claude Code, oh-my-pi (OMP), Codex, or all**. The installer shows every target directory and file before asking for confirmation. Declining or cancelling writes nothing.
 
 Explicit flags are also supported. Project directories must already exist; user roots can be created by the installer. Explicit commands preview by default; add `--apply` to install.
 
@@ -64,11 +64,13 @@ yhostack init --scope user --platform claude,omp
 yhostack init --scope user --platform claude,omp --apply
 ```
 
-For one Agent, replace `claude,omp` with `claude` or `omp`. Non-interactive user installation requires an explicit Agent.
+For one Agent, replace `claude,omp` with `claude`, `omp`, or `codex`. Non-interactive user installation requires an explicit Agent.
 
 - Claude Code defaults to [`~/.claude/`](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope), respecting `CLAUDE_CONFIG_DIR`.
 - OMP defaults to [`~/.omp/agent/`](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md), respecting `PI_CONFIG_DIR`, default-profile `PI_CODING_AGENT_DIR`, and `OMP_PROFILE` (with `PI_PROFILE` fallback).
+- Codex defaults to `~/.agents/skills/`; project skills are installed to `.agents/skills/`. This does not create or overwrite the project's `AGENTS.md`. Invoke the coordinator as `$yhostack` and specialist skills as `$yhostack-<name>`.
 - `--scope user --platform omp --root "C:/agent-config"` writes skills, commands, and roles directly under that Agent root, without nesting `.omp/`. A custom user `--root` accepts one Agent at a time; the installer does not configure the Agent to discover that custom directory.
+- `--scope user --platform codex` installs to `~/.agents/skills/`. Codex project skills go in `.agents/skills/`; the installer does not write project `AGENTS.md`, settings, or custom role files.
 
 #### Claude Code
 
@@ -88,6 +90,28 @@ yhostack init --platform omp --root "C:/projects/my-app" --apply
 
 Skills, commands, optional agents, and the helper go into `.omp/`. Run `omp skill list` in the target project to inspect skill discovery.
 
+#### Codex and Magpie
+
+Codex discovers project skills in `.agents/skills/` and user skills in `~/.agents/skills/`. Preview and install with:
+
+```sh
+yhostack init --platform codex --root "C:/projects/my-app"
+yhostack init --platform codex --root "C:/projects/my-app" --apply
+yhostack init --scope user --platform codex
+yhostack init --scope user --platform codex --apply
+```
+
+Use `$yhostack` or `$yhostack-<name>` in Codex. Delegation uses Codex's native subagents; the installer does not write Codex settings, project `AGENTS.md`, or custom role files. `version`, `check`, and `update` also accept `--platform codex`.
+
+Magpie is a skill manager, not a separate Agent platform. The safest user-level path is to install into Codex's shared skill directory, then hand the skills to Magpie:
+
+```sh
+yhostack init --scope user --platform codex --apply
+magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture
+```
+
+You can also add `skills/yhostack/` and each `skills/yhostack-*/` folder in Magpie **Library → Skills**, then select Codex. For a project, import the skills into Magpie first, then use `magpie library project add <project>` and `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`. Do not let Magpie and `yhostack init` manage the same directories at once. See [Magpie Library docs](https://usemagpie.ai/docs/library) and [Codex Skills docs](https://developers.openai.com/codex/build-skills).
+
 #### Pi
 
 Pi uses native package installation and does not need the local command above. From the target project, point to your checkout:
@@ -106,9 +130,9 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 ### 3. Start your first task
 
-Open a new session in the target project and enter `/yhostack` with your request. You do not need to memorize specialist skill names.
+Open a new session and invoke yhostack natively: `$yhostack` in Codex, `/yhostack` where the host exposes slash commands. You do not need to memorize specialist skill names.
 
-**Installation boundaries:** Neither project nor user installation changes settings, root guidance, or task data. Both include the coordinator, seven focused skills, the on-demand README guide, the helper, and three optional roles; `--no-agents` skips roles. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting both Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
+**Installation boundaries:** Project and user installs do not change settings, root guidance, or task data. All targets receive the coordinator, seven focused skills, and the helper. Claude Code and OMP additionally receive three optional roles; Codex uses its native subagents. `--no-agents` skips the role files. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting multiple Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
 
 ## How it works
 
@@ -134,7 +158,7 @@ A substantial task keeps one recovery record, preferably in the existing issue o
 
 ## On-demand capabilities
 
-**`/yhostack` is the single entry point. These are focused workflows it selects, not a checklist every task must follow.**
+**The yhostack skill is the single entry point. These are focused workflows it selects, not a checklist every task must follow.**
 
 | Need | Workflow |
 | --- | --- |
@@ -152,8 +176,10 @@ Before specialized work, inspect available project and harness skills. Load only
 
 ## Updates and maintenance
 
+Codex can use the same installer and updater commands with `--platform codex`; its project skill root is `.agents/skills/` and its user skill root is `~/.agents/skills/`. Magpie users can import the yhostack skill folders into **Library → Skills** and enable Codex, or use the project install. Choose one manager for a destination so their updates do not compete.
+
 <details>
-<summary><strong>Update Claude Code / OMP project or user files</strong></summary>
+<summary><strong>Update Claude Code / OMP / Codex project or user files</strong></summary>
 
 With the local command installed, inspect the CLI and project versions, then compare against GitHub's latest stable release:
 
@@ -162,7 +188,7 @@ yhostack version --root "C:/projects/my-app"
 yhostack check --root "C:/projects/my-app"
 ```
 
-Omit `--root` to use the current directory. Claude Code and OMP installs are detected automatically; if both exist, select one with `--platform claude` or `--platform omp`. `version` is offline. `check` queries the latest published GitHub Release (`vMAJOR.MINOR.PATCH`) and never reports “up to date” when no release exists or the network check fails. Pi packages do not use the Claude/OMP install manifest; inspect and update those through Pi's package management (`pi update`).
+Omit `--root` to use the current directory. Claude Code, OMP, and Codex installs are detected automatically; if multiple exist, select one with `--platform claude`, `--platform omp`, or `--platform codex`. `version` is offline. `check` queries the latest published GitHub Release (`vMAJOR.MINOR.PATCH`) and never reports “up to date” when no release exists or the network check fails. Pi packages do not use the Claude/OMP install manifest; inspect and update those through Pi's package management (`pi update`).
 
 `update` applies the latest stable release to the target project's skills, commands, and helper files; it does not update the globally installed CLI. Upgrade the CLI through its original installation channel. Stable versions use `vMAJOR.MINOR.PATCH` tags with matching GitHub Releases. Preview first with `--dry-run`:
 
@@ -186,8 +212,9 @@ Local edits are preserved by default. Add `--overwrite` only when replacement is
 
 - Claude Code: `.claude/skills/yhostack/.update-backups/`
 - OMP: `.omp/.update-backups/`
+- Codex: `.agents/skills/yhostack/.update-backups/`
 
-User-scope backups use the same relative layout directly inside the selected Agent root (`skills/yhostack/.update-backups/` for Claude Code, `.update-backups/` for OMP).
+User-scope backups use the same relative layout directly inside the selected Agent root (`skills/yhostack/.update-backups/` for Claude Code and Codex, `.update-backups/` for OMP).
 
 On older installs without hashes, differences are conservatively treated as local edits. Updates do not change project settings, root guidance, or task data.
 
@@ -209,7 +236,7 @@ python ./yhostack/tools/yhostack.py --root <project-path> task archive --slug ex
 
 `init` previews; `--apply` creates minimal configuration and task directories without generating root guidance. `context` explicitly discovers project guidance and rules for the target paths; it is not an automatic context hook. Keep an existing task system instead of creating parallel records.
 
-Installed helper locations: `.claude/skills/yhostack/tools/yhostack.py` for Claude Code and `.omp/yhostack/tools/yhostack.py` for OMP.
+Installed helper locations: `.claude/skills/yhostack/tools/yhostack.py` for Claude Code, `.omp/yhostack/tools/yhostack.py` for OMP, and `.agents/skills/yhostack/tools/yhostack.py` for Codex.
 
 </details>
 
@@ -244,7 +271,7 @@ yhostack is a personal engineering workflow refined through real projects, not a
 
 Documentation maps authoritative knowledge rather than duplicating the codebase. Prefer architecture, types, tests, lint, and CI for enforceable constraints; keep other knowledge with its domain. The coordinator is not a project encyclopedia. See [knowledge](skills/yhostack-knowledge/SKILL.md) for the full policy.
 
-Delegation uses the active environment: native `task` under OMP, separate sessions under Pi. The Pi package does not include an automatic multi-agent orchestrator; available roles do not mean every task starts workers.
+Delegation uses the active environment: native `task` under OMP, Codex's native subagents, and separate sessions under Pi. The Pi package does not include an automatic multi-agent orchestrator; available roles do not mean every task starts workers.
 
 </details>
 

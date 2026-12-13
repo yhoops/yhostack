@@ -31,7 +31,7 @@ function parseVersionArgs(args, command) {
     if (flag === '--root' || flag === '--platform' || flag === '--scope') {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
-      if (flag === '--platform' && !['claude', 'omp'].includes(value)) throw new Error('--platform must be claude or omp');
+      if (flag === '--platform' && !['claude', 'omp', 'codex'].includes(value)) throw new Error('--platform must be claude, omp, or codex');
       if (flag === '--scope' && !['project', 'user'].includes(value)) throw new Error('--scope must be project or user');
       options[flag.slice(2)] = value;
     } else if (flag === '--help' || flag === '-h') options.help = true;
@@ -118,15 +118,15 @@ function applyInstall(plans) {
     fs.mkdirSync(path.dirname(plan.manifestPath), { recursive: true });
     if (!fs.existsSync(plan.manifestPath)) fs.writeFileSync(plan.manifestPath, plan.metadata, { flag: 'wx' });
     else if (fs.readFileSync(plan.manifestPath, 'utf8') !== plan.metadata) fs.writeFileSync(plan.manifestPath, plan.metadata);
-    console.log(`Installed for ${plan.platform} (${plan.scope}) at ${plan.root}. Start a new session and use /yhostack.`);
+    console.log(`Installed for ${plan.platform} (${plan.scope}) at ${plan.root}. Start a new session and invoke ${plan.platform === 'codex' ? '$yhostack' : '/yhostack'}.`);
   }
   console.log('Settings, root guidance, and task records were not changed.');
 }
 
 function parsePlatforms(value) {
   const platforms = value?.split(',');
-  if (!platforms?.length || platforms.some(platform => !['claude', 'omp'].includes(platform)) || new Set(platforms).size !== platforms.length) {
-    throw new Error('--platform must be claude or omp, or claude,omp to select both');
+  if (!platforms?.length || platforms.some(platform => !['claude', 'omp', 'codex'].includes(platform)) || new Set(platforms).size !== platforms.length) {
+    throw new Error('--platform must be claude, omp, or codex; comma-separated values select multiple platforms');
   }
   return platforms;
 }
@@ -166,10 +166,11 @@ async function runInit(args) {
     }
     options.scope ||= 'project';
     if (!options.platforms && rl) {
-      const answer = await choose('Agent: 1) Claude Code  2) oh-my-pi (OMP)  3) Both / 两者 [1]: ', ['1', '2', '3'], '1');
-      options.platforms = answer === '3' ? ['claude', 'omp'] : [answer === '1' ? 'claude' : 'omp'];
+      const answer = await choose('Agent: 1) Claude Code  2) oh-my-pi (OMP)  3) Codex  4) All / 全部 [1]: ', ['1', '2', '3', '4'], '1');
+      const platforms = ['claude', 'omp', 'codex'];
+      options.platforms = answer === '4' ? platforms : [platforms[Number(answer) - 1]];
     }
-    if (!options.platforms && options.scope === 'user') throw new Error('User scope requires --platform claude or omp (or claude,omp).');
+    if (!options.platforms && options.scope === 'user') throw new Error('User scope requires --platform claude, omp, or codex.');
     options.platforms ||= ['claude'];
     if (options.scope === 'user' && options.root && options.platforms.length > 1) {
       throw new Error('A user --root belongs to one Agent; select one --platform or omit --root to use both default Agent roots.');
@@ -203,11 +204,11 @@ async function main(args) {
   if (args[0] === 'update') return runUpdateCommand(args.slice(1));
   if (args[0] === 'version' || args[0] === 'check') return runVersionCommand(args[0], args.slice(1));
   if (args[0] === 'init' && args.length === 2 && ['--help', '-h'].includes(args[1])) {
-    console.log(`Usage: yhostack init [--scope <project|user>] [--platform <claude|omp>] [--root <directory>] [--apply] [--no-agents]
+    console.log(`Usage: yhostack init [--scope <project|user>] [--platform <claude|omp|codex>] [--root <directory>] [--apply] [--no-agents]
 
 Run yhostack init in a terminal to choose the install location and Agent, preview, and confirm.
---platform claude,omp selects both. In scripts, user scope requires an explicit --platform.
-Project scope defaults to the current directory. User scope defaults to ~/.claude or ~/.omp/agent.
+--platform accepts claude, omp, codex, or a comma-separated combination. In scripts, user scope requires an explicit --platform.
+Project scope defaults to the current directory. User scope defaults to ~/.claude, ~/.omp/agent, or ~/.agents for Codex.
 --root overrides the project's directory or a single Agent's user root.
 Preview only unless --apply is supplied or the interactive plan is confirmed.
 Existing different files and linked paths are refused.`);

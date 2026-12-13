@@ -15,7 +15,7 @@ Help the user get the product they mean, not the product an engineer assumes. Th
 
 ## Work from any phase
 
-`/yhostack` is the single user-facing entry point for a task. It can be invoked when starting, while deciding, during implementation, after a failed check, or when resuming later. Do not assume that invoking it means starting over.
+The `yhostack` skill is the single user-facing entry point for a task. Invoke it with the host's native syntax: `$yhostack` in Codex, `@yhostack` in ChatGPT, or `/yhostack` where the host exposes slash commands. It can be invoked when starting, while deciding, during implementation, after a failed check, or when resuming later. Do not assume that invoking it means starting over.
 
 First reconstruct current state from the user's latest request, repository, active task record or issue, current diff, and actual verification results. Treat old plans and notes as pointers, not proof. Maintain a concise live view of the goal, phase, workstreams, owners, dependencies, blockers, and next decision. Give the user decision-ready progress, not raw agent transcripts. Then identify the next unmet outcome and continue from there:
 
@@ -39,12 +39,12 @@ At any phase, if the user changes the goal or surfaces new evidence, re-evaluate
 Before specialized work, check the skills available in the project and active harness for a directly applicable specialist skill. Load only the narrowest relevant skill; tell the user its name and why it applies in a concise progress update. If no suitable skill is available, continue with the yhostack workflow and your own investigation. Do not load or list unrelated skills, and do not install or invent a skill just to fill a gap. A specialist skill adds focused guidance; it does not replace yhostack's coordination and acceptance ownership.
 
 - **README work:** use an available README specialist first; otherwise read [the README guide](references/readme.md) only for creation, review, or redesign. Small corrections stay local; unrelated tasks do not load the guide.
-- **Idea or unclear feature:** `/yhostack-discover` for an anchored, branching grill, user value, scope, plain-language questions, and a production-ready technical recommendation.
+- **Idea or unclear feature:** the `yhostack-discover` skill for an anchored, branching grill, user value, scope, plain-language questions, and a production-ready technical recommendation.
 - **Implementation:** for non-trivial work with a clear, separable boundary, keep the lead as task owner and delegate that bounded change to `yhostack-implementer`. The lead retains product decisions, integration, and final verification. For small, tightly coupled, exploratory work, implement directly.
 - **Independent fact-finding:** delegate to `yhostack-researcher` only when research is substantial, bounded, and independent. Keep user decisions and the grill in the main session.
 - **Independent final verification:** delegate to `yhostack-reviewer` only when an independent read is useful. Keep small and subjective tasks in the main session.
 
-Choose the native delegation mechanism for the active harness: OMP's `task` tool with `yhostack-implementer`, `yhostack-researcher`, or `yhostack-reviewer`; a separate Pi session under Pi; or the available subagent/task mechanism elsewhere. Pass a fresh, bounded assignment with the repository root, task scope, relevant paths, and acceptance checks. Do not overlap concurrent writers or allow nested delegation. The lead owns integration and independently verifies the result.
+Choose the native delegation mechanism for the active harness: OMP's `task` tool with the yhostack delegate roles; Codex's native subagents; a separate Pi session under Pi; or the available subagent/task mechanism elsewhere. Pass a fresh, bounded assignment with the repository root, task scope, relevant paths, and acceptance checks. Do not overlap concurrent writers or allow nested delegation. The lead owns product decisions, unresolved user decisions, overall design, workstream boundaries, dependency coordination, integration, and final acceptance.
 
 ## Plan and split a complete feature
 
@@ -60,12 +60,12 @@ For a substantial feature, keep the plan outcome-first and the technical breakdo
 For a small, coherent change, one owner can implement and verify the complete change without a decomposition ceremony. “Best” is an aspiration, not a quality claim: retain and expand this workflow only when real tasks show that it improves clarity, correctness, or delivery.
 
 When implementation could benefit from a deeper search, give the implementer one bold, task-relevant hypothesis to test. Examples include “look for a dramatic workload-specific speedup,” “remove demonstrably redundant code without changing behavior,” or “turn this proven bug class into a property test.” Treat the ambition as a search direction, not a promise. Require a baseline or explicit observable contract, a falsifiable check, measured comparison where relevant, and honest limits. Refactor enough to fix root causes; do not preserve a patch solely to minimize lines. Continue past a weak first attempt only while the agreed evidence shows a real gap and a bounded next hypothesis exists.
-- **Unsettled UI:** `/yhostack-prototype` to find and use relevant frontend skills, then compare visual options before production UI.
-- **Bug, performance claim, or risky behavior:** `/yhostack-verify` for a reproducer, baseline where useful, and evidence after the change.
-- **Project setup or scoped guidance:** `/yhostack-init` for a safe preview and path-based context selection.
-- **Long or multi-session task:** `/yhostack-task` for one living task record and an explicit archive lifecycle.
-- **A lesson may need to persist:** `/yhostack-knowledge` to choose one authoritative home or decide that no document is needed.
-- **A codebase is getting hard to change:** `/yhostack-architecture` for evidence-backed improvement opportunities.
+- **Unsettled UI:** use `yhostack-prototype` to find and use relevant frontend skills, then compare visual options before production.
+- **Bug, performance claim, or risky behavior:** use `yhostack-verify` for a reproducer, baseline where useful, and evidence after the change.
+- **Project setup or scoped guidance:** use `yhostack-init` for a safe preview and path-based context selection.
+- **Long or multi-session task:** use `yhostack-task` for one living task record and an explicit archive lifecycle.
+- **A lesson may need to persist:** use `yhostack-knowledge` to choose one authoritative home or decide that no document is needed.
+- **A codebase is getting hard to change:** use `yhostack-architecture` for evidence-backed improvement opportunities.
 
 Load only the relevant skill. For a small, clear change, use the project’s existing practices directly rather than adding ceremony.
 
