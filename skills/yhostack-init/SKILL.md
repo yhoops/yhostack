@@ -5,22 +5,25 @@ description: Initialize yhostack safely in a project and route future work to on
 
 # Yhostack Init
 
-This skill covers two separate operations:
+This skill covers three separate operations:
 
-- `yhostack init` installs the skills and optional agent role prompts into a Claude Code project. The npm package supplies this command; see the repository README for local installation and usage.
+- `yhostack init` installs the skills and optional agent role prompts into a Claude Code or oh-my-pi project. Use `--platform claude` (the default) or `--platform omp`.
+- `yhostack update` fetches a pinned GitHub commit and updates the selected installed project files. Preview first; only `--apply` writes. User-modified files are preserved unless `--overwrite` is explicit.
 - The bundled `tools/yhostack.py` helper optionally creates yhostack's project context/task configuration. It uses only Python's standard library and is not the skills installer.
 
 ## Install skills into a project
 
-1. Confirm the target project root and inspect its existing `.claude/skills/yhostack` and `.claude/agents/yhostack-*` destinations before running the installer.
-2. Run `yhostack init --root <project>` first. This is a preview and makes no changes.
-3. If the user asked to install the skills, apply the same plan with `--apply`. The installer includes the main entry, seven focused skills, the helper script, and agent roles unless `--no-agents` is selected. It does not edit project settings, root guidance, or task data. Identical files are kept; differing destination files are refused, not overwritten.
+1. Confirm the target project root and inspect the destination for the selected platform (`.claude/skills/yhostack` and `.claude/agents/yhostack-*`, or `.omp/skills/yhostack` and `.omp/agents/yhostack-*`).
+2. Run `yhostack init --platform <claude|omp> --root <project>` first. This is a preview and makes no changes.
+3. If the user asked to install the skills, apply the same plan with `--apply`. The installer includes the main entry, seven focused skills, and agent roles unless `--no-agents` is selected. It does not edit project settings, root guidance, or task data. Identical files are kept; differing destination files are refused, not overwritten.
 4. If a destination conflicts, explain the affected path and ask for the appropriate resolution. Do not remove or overwrite the user's file to force installation.
+
+For OMP, skills are installed under `.omp/skills/`, the `/yhostack` command under `.omp/commands/`, delegates under `.omp/agents/`, and the Python helper under `.omp/yhostack/tools/yhostack.py`. OMP discovers these natively; no extension code or settings edit is needed.
 
 ## Optional project context/task setup
 
 1. Inspect the project's top-level instructions, package layout, existing task system, and `.yhostack` configuration.
-2. Run `python .claude/skills/yhostack/tools/yhostack.py --root <project> init` for a preview. It creates no files.
+For a Claude Code project, run `python .claude/skills/yhostack/tools/yhostack.py --root <project> init` for a preview. It creates no files.
 3. Only if the user wants local context/task support and the preview is acceptable, run `init --apply`. This creates only `.yhostack/config.json` and active/archive task directories. It does not create, overwrite, or merge root `AGENTS.md`, `CLAUDE.md`, skill files, package specs, or existing config.
 4. If an existing config is present, inspect and preserve it. Never regenerate it from defaults.
 

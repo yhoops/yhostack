@@ -10,7 +10,7 @@ The pack uses a small router and focused skills. Copy the proven process that fi
 
 | Skill | Use it for | Main adaptation |
 |---|---|---|
-| [`yhostack`](./SKILL.md) | Default entry point for non-trivial product or engineering work | Routes to a focused workflow and scales rigor to the task. |
+| [`yhostack`](./skills/yhostack/SKILL.md) | Default entry point for non-trivial product or engineering work | Routes to a focused workflow and scales rigor to the task. |
 | [`yhostack-discover`](./skills/yhostack-discover/SKILL.md) | Turning an idea or unclear feature into a testable MVP | Anchored, branching grill with jargon translated into user-visible choices. Repository facts and technical research are the agent's job. |
 | [`yhostack-prototype`](./skills/yhostack-prototype/SKILL.md) | Comparing uncertain UI or interaction choices | Uses existing frontend skills first, then a user-reviewable `design.md` and one HTML comparison demo when the direction is unsettled. |
 | [`yhostack-verify`](./skills/yhostack-verify/SKILL.md) | Bugs, performance claims, and risky behavior changes | Combines red-capable reproduction, measured baselines, behavioral tests, and honest after-checks. |
@@ -75,11 +75,37 @@ After the Pi project is trusted, the package loads the `/yhostack` command, the 
 pi install git:github.com/yhoops/yhostack@main --local --approve
 ```
 
-`--local` keeps the package attached to the current project. Omit it only when you intentionally want the package available in your personal Pi setup. Pi's package manager owns installation and update behavior; use `pi update` to reconcile packages. The extension registers `/yhostack` and forwards its arguments into Pi's native `/skill:yhostack` command. The agent role prompts remain available to the lead for separate Pi sessions; this package does not pretend Pi has a built-in subagent orchestrator.
+`--local` keeps the package attached to the current project. Omit it only when you intentionally want the package available in your personal Pi setup. Then use Pi's `pi update` to update packages. The agent role prompts remain available to the lead for separate Pi sessions; this package does not pretend Pi has a built-in subagent orchestrator.
 
-Claude Code projects can use the `yhostack init` installer documented above. The npm package is currently local-only (`private: true`), and no npm registry release is available. Pi's Git install does not require an npm publish. The repository does not claim that the package is available through a package gallery.
+## Full oh-my-pi support
 
-The npm package is currently local-only (`private: true`). The name `@yhoops/yhostack` is a proposed package name, not a claim of registry availability or ownership. Do not run registry installation examples until a release has actually been published. Publishing, licensing, and automatic upgrades are separate follow-up work.
+From the project root, preview the native OMP project files:
+
+```sh
+yhostack init --platform omp
+```
+
+Apply the preview:
+
+```sh
+yhostack init --platform omp --apply
+```
+
+This installs the main skill and seven focused skills, the `/yhostack` command, three project agents, and the task/context helper at `.omp/yhostack/tools/yhostack.py`. The lead delegates through OMP's native `task` capability while retaining discovery, product decisions, integration, and final acceptance. The implementer has write tools; researcher and reviewer are restricted to read-only tools.
+
+Preview GitHub `main` updates, then apply them:
+
+```sh
+yhostack update --platform omp
+yhostack update --platform omp --apply
+```
+
+Local edits are preserved. Use `--overwrite` only when you intend to replace them; existing files are backed up under `.omp/.update-backups/`. On older installs without hash records, differences are conservatively treated as local edits.
+
+Verify skill discovery from the project root with `omp skill list`.
+
+This project-scoped setup does not require a marketplace, modify global OMP settings, or execute local source extensions. You can also install the whole GitHub repository as a user-scoped OMP plugin, but that makes it available across your projects; use the project-file setup above when you want yhostack limited to one project.
+
 
 `/yhostack` is the single front door. Its skill is also model-invocable, so Claude can route to it when relevant; invoking it explicitly works at any phase. It reconstructs current state and chooses the next unmet phase rather than restarting. The router points to the relevant `/yhostack-*` skill. For a small, clear change, skip the ceremony and use the project's existing practices.
 

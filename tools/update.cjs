@@ -7,6 +7,10 @@ const { getAssets } = require('./assets.cjs');
 
 const REPOSITORY = 'yhoops/yhostack';
 const MANIFEST_PATH = '.claude/skills/yhostack/.yhostack-install.json';
+const MANIFEST_PATHS = {
+  claude: MANIFEST_PATH,
+  omp: '.omp/.yhostack-install.json',
+};
 const MANIFEST_VERSION = 1;
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
 
@@ -33,21 +37,27 @@ function inspectPath(root, relative, finalType = 'file') {
   return current;
 }
 
-function readManifest(root) {
-  const manifestFile = inspectPath(root, MANIFEST_PATH);
+function manifestPathFor(platform) {
+  const manifestPath = MANIFEST_PATHS[platform];
+  if (!manifestPath) throw new Error(`Unsupported platform: ${platform}`);
+  return manifestPath;
+}
+
+function readManifest(root, manifestPath) {
+  const manifestFile = inspectPath(root, manifestPath);
   if (!manifestFile) return null;
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   } catch (error) {
-    throw new Error(`Cannot read ${MANIFEST_PATH}: ${error.message}`);
+    throw new Error(`Cannot read ${manifestPath}: ${error.message}`);
   }
   if (manifest?.version !== MANIFEST_VERSION || !manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) {
-    throw new Error(`Unsupported or invalid ${MANIFEST_PATH}; no files were changed.`);
+    throw new Error(`Unsupported or invalid ${manifestPath}; no files were changed.`);
   }
   for (const [relative, hash] of Object.entries(manifest.files)) {
     if (relative.startsWith('/') || relative.split('/').includes('..') || !HASH_PATTERN.test(hash)) {
-      throw new Error(`Invalid file entry in ${MANIFEST_PATH}: ${relative}`);
+      throw new Error(`Invalid file entry in ${manifestPath}: ${relative}`);
     }
   }
   return manifest;
@@ -127,20 +137,22 @@ function makePlan(root, remoteFiles, previous, overwrite) {
   return plan;
 }
 
-function backupReplacements(root, replacements) {
+function backupReplacements(root, replacements, platform) {
   if (replacements.length === 0) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupRelative = `.claude/skills/yhostack/.update-backups/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
+  const backupRoot = platform === 'omp' ? '.omp/.update-backups' : '.claude/skills/yhostack/.update-backups';
+  const managedRoot = platform === 'omp' ? '.omp/' : '.claude/';
+  const backupRelative = `${backupRoot}/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
   inspectPath(root, backupRelative, 'directory');
   for (const file of replacements) {
-    const relativeFromClaude = file.destination.slice('.claude/'.length);
-    const backupFileRelative = `${backupRelative}/${relativeFromClaude}`;
+    const relativeFromManagedRoot = file.destination.slice(managedRoot.length);
+    const backupFileRelative = `${backupRelative}/${relativeFromManagedRoot}`;
     const backupFile = inspectPath(root, backupFileRelative);
     if (backupFile) throw new Error(`Backup already exists: ${backupFileRelative}`);
   }
   for (const file of replacements) {
-    const relativeFromClaude = file.destination.slice('.claude/'.length);
-    const backupFile = path.join(root, backupRelative, ...relativeFromClaude.split('/'));
+    const relativeFromManagedRoot = file.destination.slice(managedRoot.length);
+    const backupFile = path.join(root, backupRelative, ...relativeFromManagedRoot.split('/'));
     fs.mkdirSync(path.dirname(backupFile), { recursive: true });
     fs.copyFileSync(path.join(root, ...file.destination.split('/')), backupFile, fs.constants.COPYFILE_EXCL);
   }
@@ -152,6 +164,7 @@ async function updateProject({
   ref = 'main',
   apply = false,
   overwrite = false,
+  platform = 'claude',
   fetchImpl = globalThis.fetch,
   apiBase = 'https://api.github.com',
   rawBase = `https://raw.githubusercontent.com/${REPOSITORY}`,
@@ -163,25 +176,27 @@ async function updateProject({
     throw new Error(`Invalid GitHub ref: ${ref}`);
   }
 
-  const previous = readManifest(root);
-  const allAssets = getAssets(true);
-  const baseAssets = getAssets(false);
-  const optionalRoleAssets = allAssets.filter(asset => asset.destination.startsWith('.claude/agents/'));
+  const manifestPath = manifestPathFor(platform);
+  const previous = readManifest(root, manifestPath);
+  const allAssets = getAssets(true, platform);
+  const baseAssets = getAssets(false, platform);
+  const baseDestinations = new Set(baseAssets.map(asset => asset.destination));
+  const roleAssets = allAssets.filter(asset => !baseDestinations.has(asset.destination));
   const assets = [
     ...baseAssets,
-    ...optionalRoleAssets.filter(asset => previous?.files?.[asset.destination] || inspectPath(root, asset.destination)),
+    ...roleAssets.filter(asset => previous?.files?.[asset.destination] || inspectPath(root, asset.destination)),
   ];
   const { commit, files } = await fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets });
   const plan = makePlan(root, files, previous, overwrite);
-  const summary = { commit, ref, ...plan, applied: false, backup: null };
+  const summary = { commit, ref, platform, ...plan, applied: false, backup: null };
   if (!apply) return summary;
 
-  const manifestDestination = inspectPath(root, MANIFEST_PATH);
+  const manifestDestination = inspectPath(root, manifestPath);
   if (manifestDestination) {
     const manifestHash = sha256(fs.readFileSync(manifestDestination));
     if (previous && manifestHash !== sha256(Buffer.from(`${JSON.stringify(previous, null, 2)}\n`))) {
       // Preserve hand-edited metadata; the file hashes themselves remain the safety authority.
-      throw new Error(`${MANIFEST_PATH} was modified; refusing to update metadata.`);
+      throw new Error(`${manifestPath} was modified; refusing to update metadata.`);
     }
   }
 
@@ -197,7 +212,7 @@ async function updateProject({
     }
   }
 
-  summary.backup = backupReplacements(root, plan.replace);
+  summary.backup = backupReplacements(root, plan.replace, platform);
   const nextFiles = { ...(previous?.files || {}) };
   for (const file of plan.unchanged) nextFiles[file.destination] = sha256(file.content);
   for (const file of writes) {
@@ -211,13 +226,13 @@ async function updateProject({
     commit,
     files: nextFiles,
   };
-  safeWrite(path.join(root, ...MANIFEST_PATH.split('/')), `${JSON.stringify(manifest, null, 2)}\n`);
+  safeWrite(path.join(root, ...manifestPath.split('/')), `${JSON.stringify(manifest, null, 2)}\n`);
   summary.applied = true;
   return summary;
 }
 
 function parseArgs(args) {
-  const options = { root: process.cwd(), ref: 'main', apply: false, overwrite: false };
+  const options = { root: process.cwd(), ref: 'main', platform: 'claude', apply: false, overwrite: false };
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
@@ -225,6 +240,11 @@ function parseArgs(args) {
     seen.add(flag);
     if (flag === '--apply') options.apply = true;
     else if (flag === '--overwrite') options.overwrite = true;
+    else if (flag === '--platform') {
+      const value = args[++i];
+      if (!['claude', 'omp'].includes(value)) throw new Error('--platform must be claude or omp');
+      options.platform = value;
+    }
     else if (flag === '--root' || flag === '--ref') {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
@@ -241,15 +261,15 @@ function parseArgs(args) {
 async function runUpdateCommand(args) {
   const options = parseArgs(args);
   if (options.help) {
-    console.log(`Usage: yhostack update [--root <project>] [--ref <branch-or-tag>] [--apply] [--overwrite]
+    console.log(`Usage: yhostack update [--platform <claude|omp>] [--root <project>] [--ref <branch-or-tag>] [--apply] [--overwrite]
 
-Fetches a pinned commit from https://github.com/${REPOSITORY} and updates Claude Code project files.
+Fetches a pinned commit from https://github.com/${REPOSITORY} and updates ${options.platform === 'omp' ? 'oh-my-pi' : 'Claude Code'} project files.
 Preview only unless --apply is supplied. Locally modified files are preserved unless --overwrite is supplied;
-when overwritten, existing managed files are copied to .claude/skills/yhostack/.update-backups/.`);
+when overwritten, existing managed files are copied to ${options.platform === 'omp' ? '.omp/.update-backups/' : '.claude/skills/yhostack/.update-backups/'}.`);
     return;
   }
   const summary = await updateProject(options);
-  console.log(`yhostack update | ${summary.applied ? 'Applied' : 'Preview'} | ${summary.ref} @ ${summary.commit}`);
+  console.log(`yhostack update | ${summary.applied ? 'Applied' : 'Preview'} | ${summary.platform} | ${summary.ref} @ ${summary.commit}`);
   for (const category of ['add', 'replace', 'unchanged', 'conflicts', 'deleted']) {
     for (const file of summary[category]) {
       const action = category === 'add' ? 'Add' : category === 'replace' ? (file.overwritten ? 'Overwrite (backup)' : 'Update') : category === 'unchanged' ? 'Keep' : category === 'conflicts' ? 'Preserve local edit' : 'Preserve deleted file';
@@ -262,4 +282,4 @@ when overwritten, existing managed files are copied to .claude/skills/yhostack/.
   else console.log('Update complete.');
 }
 
-module.exports = { MANIFEST_PATH, parseArgs, runUpdateCommand, sha256, updateProject };
+module.exports = { MANIFEST_PATH, MANIFEST_PATHS, manifestPathFor, parseArgs, runUpdateCommand, sha256, updateProject };

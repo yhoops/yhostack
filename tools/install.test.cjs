@@ -31,7 +31,7 @@ test('installs exact assets, supports spaces, preserves user files and repeats s
   let result = run('--apply');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/SKILL.md'), 'utf8'),
-    fs.readFileSync(path.join(source, 'SKILL.md'), 'utf8'));
+    fs.readFileSync(path.join(source, 'skills/yhostack/SKILL.md'), 'utf8'));
   assert.equal(fs.readdirSync(path.join(root, '.claude/skills')).length, 8);
   assert.equal(fs.readdirSync(path.join(root, '.claude/agents')).length, 3);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/tools/yhostack.py'), 'utf8'),
@@ -82,6 +82,32 @@ test('refuses linked installation directory, leaving external directory untouche
   assert.deepEqual(fs.readdirSync(outside), []);
 });
 
+test('installs native oh-my-pi skills, command, restricted agents, and a manifest', t => {
+  const { root, run } = fixture(t);
+  const result = run('--platform', 'omp', '--apply');
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(fs.existsSync(path.join(root, '.omp/skills/yhostack/SKILL.md')), true);
+  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture']) {
+    assert.equal(fs.existsSync(path.join(root, `.omp/skills/yhostack-${skill}/SKILL.md`)), true);
+  }
+  assert.equal(fs.existsSync(path.join(root, '.omp/commands/yhostack.md')), true);
+  assert.match(fs.readFileSync(path.join(root, '.omp/commands/yhostack.md'), 'utf8'), /description: Start or resume/);
+  assert.match(fs.readFileSync(path.join(root, '.omp/agents/yhostack-reviewer.md'), 'utf8'), /tools: read, grep, find, bash/);
+  assert.equal(fs.existsSync(path.join(root, '.omp/yhostack/tools/yhostack.py')), true);
+  assert.equal(fs.existsSync(path.join(root, '.omp/agents/yhostack-implementer.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.claude')), false);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, '.omp/.yhostack-install.json'), 'utf8'));
+  assert.equal(Object.keys(manifest.files).length, 13);
+});
+
+test('init help describes platform selection and invalid platform does not write files', t => {
+  const { root, run } = fixture(t);
+  const help = spawnSync(process.execPath, [path.join(source, 'cli.cjs'), 'init', '--help'], { encoding: 'utf8' });
+  assert.match(help.stdout, /--platform <claude\|omp>/);
+  assert.equal(run('--platform', 'unknown', '--apply').status, 1);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test('packed npm package installs a working command with all bundled assets', t => {
   if (!process.env.npm_execpath) {
     t.skip('Run npm test to exercise the npm packaging and command installation path.');
@@ -99,6 +125,10 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(packedPaths.has('tools/assets.cjs'), true);
   assert.equal(packedPaths.has('tools/update.cjs'), true);
   assert.equal(packedPaths.has('tools/update.test.cjs'), false);
+  assert.equal(packedPaths.has('skills/yhostack/SKILL.md'), true);
+  assert.equal(packedPaths.has('commands/yhostack.md'), true);
+  assert.equal(packedPaths.has('agents/yhostack-implementer.md'), true);
+  assert.equal(packedPaths.has('SKILL.md'), false);
   assert.match(fs.readFileSync(path.join(source, 'README.md'), 'utf8'), /简体中文（默认）.*README-en\.md/);
   assert.match(fs.readFileSync(path.join(source, 'README-en.md'), 'utf8'), /简体中文（默认）.*README\.md/);
   assert.equal(metadata.files.some(file => file.path.startsWith('.git/')), false);

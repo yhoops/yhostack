@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { version } = require('./package.json');
 const { getAssets } = require('./tools/assets.cjs');
-const { MANIFEST_PATH, runUpdateCommand, sha256 } = require('./tools/update.cjs');
+const { MANIFEST_PATHS, runUpdateCommand, sha256 } = require('./tools/update.cjs');
 
 function assertPath(root, relative) {
   const parts = relative.split('/');
@@ -24,10 +24,10 @@ function assertPath(root, relative) {
   }
 }
 
-function install(rootArg, apply, agents) {
+function install(rootArg, apply, agents, platform) {
   const root = fs.realpathSync(path.resolve(rootArg));
   if (!fs.statSync(root).isDirectory()) throw new Error(`Not a project directory: ${root}`);
-  const files = getAssets(agents).map(({ source, destination }) => [source, destination]);
+  const files = getAssets(agents, platform).map(({ source, destination }) => [source, destination]);
 
   // Validate every destination before writing any part of an installation.
   const plan = files.map(([source, relative]) => {
@@ -41,7 +41,7 @@ function install(rootArg, apply, agents) {
     return { relative, destination, data, exists };
   });
 
-  console.log(`yhostack ${version} | ${apply ? 'Install' : 'Preview'} | ${root}`);
+  console.log(`yhostack ${version} | ${apply ? 'Install' : 'Preview'} | ${platform} | ${root}`);
   for (const file of plan) {
     console.log(`${file.exists ? 'Keep' : 'Add '} ${file.relative}`);
   }
@@ -54,10 +54,12 @@ function install(rootArg, apply, agents) {
     fs.mkdirSync(path.dirname(file.destination), { recursive: true });
     fs.writeFileSync(file.destination, file.data, { flag: 'wx' });
   }
-  const manifestPath = path.join(root, ...MANIFEST_PATH.split('/'));
-  assertPath(root, MANIFEST_PATH);
+  const manifestRelative = MANIFEST_PATHS[platform];
+  assertPath(root, manifestRelative);
+  const manifestPath = path.join(root, ...manifestRelative.split('/'));
   if (!fs.existsSync(manifestPath)) {
     const installedFiles = Object.fromEntries(plan.map(file => [file.relative, sha256(fs.readFileSync(file.destination))]));
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
     fs.writeFileSync(manifestPath, `${JSON.stringify({
       version: 1,
       repository: 'yhoops/yhostack',
@@ -66,19 +68,26 @@ function install(rootArg, apply, agents) {
       files: installedFiles,
     }, null, 2)}\n`, { flag: 'wx' });
   }
-  console.log('Installed. Open a new project session and use /yhostack.');
+  console.log(`Installed for ${platform}. Start a new project session and use /yhostack.`);
   console.log('Project settings, root guidance, and task records were not changed.');
 }
 
 async function main(args) {
   if (args[0] === 'update') return runUpdateCommand(args.slice(1));
+  if (args[0] === 'init' && args.length === 2 && ['--help', '-h'].includes(args[1])) {
+    console.log(`Usage: yhostack init [--platform <claude|omp>] [--root <project>] [--apply] [--no-agents]
+
+Installs the skills and optional agents for Claude Code or oh-my-pi.
+Preview only unless --apply is supplied. Existing different files and linked paths are refused.`);
+    return;
+  }
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
     console.log(`yhostack ${version}
 Usage: yhostack <init|update> [options]
 
-init installs the skills and three optional agent roles into a Claude Code project.
-update fetches a pinned commit from GitHub and syncs that project's installed files.
-Use yhostack update --help for update options.
+init installs yhostack for Claude Code or oh-my-pi projects.
+update fetches GitHub assets and syncs an installed workflow.
+Use yhostack init --help or yhostack update --help for details.
 `);
     return;
   }
@@ -90,6 +99,7 @@ Use yhostack update --help for update options.
   let root = process.cwd();
   let apply = false;
   let agents = true;
+  let platform = 'claude';
   const seen = new Set();
   for (let i = 1; i < args.length; i++) {
     const flag = args[i];
@@ -97,12 +107,16 @@ Use yhostack update --help for update options.
     seen.add(flag);
     if (flag === '--apply') apply = true;
     else if (flag === '--no-agents') agents = false;
+    else if (flag === '--platform') {
+      platform = args[++i];
+      if (!['claude', 'omp'].includes(platform)) throw new Error('--platform must be claude or omp');
+    }
     else if (flag === '--root') {
       root = args[++i];
       if (!root || root.startsWith('--')) throw new Error('--root requires a project path');
     } else throw new Error(`Unknown option: ${flag}`);
   }
-  install(root, apply, agents);
+  install(root, apply, agents, platform);
 }
 
 main(process.argv.slice(2)).catch(error => {

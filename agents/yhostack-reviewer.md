@@ -1,6 +1,7 @@
 ---
 name: yhostack-reviewer
 description: Independent read-only reviewer for a bounded yhostack change. Use after implementation to check observable requirements, regressions, and whether verification evidence supports the completion claim.
+tools: read, grep, find, bash
 ---
 
 # Yhostack Reviewer

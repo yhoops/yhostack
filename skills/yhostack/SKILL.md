@@ -31,11 +31,11 @@ At any phase, if the user changes the goal or surfaces new evidence, re-evaluate
 ## Route by need
 
 - **Idea or unclear feature:** `/yhostack-discover` for an anchored, branching grill, user value, scope, plain-language questions, and a production-ready technical recommendation.
-- **Implementation:** for non-trivial work with a clear, separable boundary, keep the lead as the task owner and delegate that bounded code change to `yhostack-implementer.md`. The lead retains product decisions, architecture intent, integration, and final verification. For a small, tightly coupled, or exploratory change, implement directly instead of adding delegation overhead.
-- **Independent fact-finding:** delegate to `yhostack-researcher.md` only when research is substantial, bounded, and independent. Keep user decisions and the grill in the main session.
-- **Independent final verification:** delegate to `yhostack-reviewer.md` only when an independent read is useful. Use a separate Pi session when the active harness is Pi; use a subagent in any other harness. Keep small and subjective tasks in the main session.
+- **Implementation:** for non-trivial work with a clear, separable boundary, keep the lead as task owner and delegate that bounded change to `yhostack-implementer`. The lead retains product decisions, integration, and final verification. For small, tightly coupled, exploratory work, implement directly.
+- **Independent fact-finding:** delegate to `yhostack-researcher` only when research is substantial, bounded, and independent. Keep user decisions and the grill in the main session.
+- **Independent final verification:** delegate to `yhostack-reviewer` only when an independent read is useful. Keep small and subjective tasks in the main session.
 
-For every delegate, select the runtime by harness: Pi uses a separate Pi session; any non-Pi harness uses its subagent/task mechanism. Provide a fresh, bounded assignment with relevant paths and acceptance criteria. Do not launch workers that overlap on the same files or spawn nested workers. The lead owns integration and independently checks the real result.
+Choose the native delegation mechanism for the active harness: OMP's `task` tool with `yhostack-implementer`, `yhostack-researcher`, or `yhostack-reviewer`; a separate Pi session under Pi; or the available subagent/task mechanism elsewhere. Pass a fresh, bounded assignment with the repository root, task scope, relevant paths, and acceptance checks. Do not overlap concurrent writers or allow nested delegation. The lead owns integration and independently verifies the result.
 
 ## Plan and split a complete feature
 

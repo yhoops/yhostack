@@ -1,6 +1,7 @@
 ---
 name: yhostack-implementer
 description: Bounded implementation delegate for a yhostack task. Use when a non-trivial change has a clear seam and the lead can independently own product intent, integration, and verification.
+tools: read, write, edit, bash, grep, find
 ---
 
 # Yhostack Implementer

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { getAssets } = require('./assets.cjs');
-const { MANIFEST_PATH, sha256, updateProject } = require('./update.cjs');
+const { MANIFEST_PATH, MANIFEST_PATHS, sha256, updateProject } = require('./update.cjs');
 
 const source = path.resolve(__dirname, '..');
 const commit = 'a'.repeat(40);
@@ -162,6 +162,38 @@ test('legacy installs treat untracked differences as conflicts and do not add op
   assert.equal(remote.requests.length, baseAssets.length + 1);
   assert.equal(fs.existsSync(destination(root, '.claude/agents/yhostack-implementer.md')), false);
   assert.equal(fs.readFileSync(destination(root, edited.destination), 'utf8'), 'legacy local file');
+});
+
+test('oh-my-pi update targets native project paths, preserves local edits, and backs up explicit overwrites', async t => {
+  const root = fixture(t);
+  const assets = getAssets(true, 'omp');
+  const manifestPath = MANIFEST_PATHS.omp;
+  const tracked = {};
+  for (const asset of assets) {
+    const data = fs.readFileSync(path.join(source, asset.source));
+    const target = destination(root, asset.destination);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+    tracked[asset.destination] = sha256(data);
+  }
+  const manifestFile = destination(root, manifestPath);
+  fs.writeFileSync(manifestFile, `${JSON.stringify({version: 1, files: tracked}, null, 2)}\n`);
+  const edited = assets.find(asset => asset.destination.endsWith('/yhostack/SKILL.md'));
+  const editedFile = destination(root, edited.destination);
+  fs.writeFileSync(editedFile, 'local OMP customization');
+  const remote = createRemoteFetch(assets);
+
+  const safe = await update(root, remote, { platform: 'omp', apply: true });
+  assert.equal(safe.conflicts.some(file => file.destination === edited.destination), true);
+  assert.equal(safe.replace.length, assets.length - 1);
+  assert.equal(fs.readFileSync(editedFile, 'utf8'), 'local OMP customization');
+  assert.equal(safe.backup.startsWith('.omp/.update-backups/'), true);
+  const otherSkill = assets.find(asset => asset.destination.endsWith('/yhostack-discover/SKILL.md'));
+  assert.equal(fs.existsSync(destination(root, `${safe.backup}/${otherSkill.destination.slice('.omp/'.length)}`)), true);
+
+  const forced = await update(root, remote, { platform: 'omp', apply: true, overwrite: true });
+  assert.deepEqual(fs.readFileSync(editedFile), remote.remote.get(edited.source));
+  assert.equal(forced.platform, 'omp');
 });
 
 test('update refuses a broken manifest before network access or writes', async t => {

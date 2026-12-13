@@ -20,7 +20,7 @@ Claude 也可以根据任务相关性自动调用这个技能；如果想明确�
 
 | 技能 | 适用场景 | 作用 |
 |---|---|---|
-| [`yhostack`](./SKILL.md) | 任何阶段的产品或工程任务 | 总入口。识别当前阶段，选择下一步，不重复已经完成的工作。 |
+| [`yhostack`](./skills/yhostack/SKILL.md) | 任何阶段的产品或工程任务 | 总入口。识别当前阶段，选择下一步，不重复已经完成的工作。 |
 | [`yhostack-discover`](./skills/yhostack-discover/SKILL.md) | 有想法，但不确定具体要做什么 | 从原始想法出发建立决策树，一次问一个关键问题，逐步收敛为可实现、可验收的 MVP。 |
 | [`yhostack-prototype`](./skills/yhostack-prototype/SKILL.md) | 页面或交互方向还没定 | 先寻找并使用项目里已有的前端设计技能；没有明确方向时，再准备可比较的设计选项和 HTML 演示，由你判断什么好看、好用。 |
 | [`yhostack-verify`](./skills/yhostack-verify/SKILL.md) | 修 Bug、优化性能、验证重要行为 | 先复现问题、必要时记录基线，再修改并用实际运行结果验证。 |
@@ -120,7 +120,40 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 助手角色提示仍由主 Agent 按需用于独立 Pi 会话；这个包没有假装 Pi 自带自动派发多个助手的功能。Claude Code 仍使用上面的 `yhostack init` 安装命令。
 
-**注意：**npm 包尚未公开发布，但 Pi 可以直接从本地文件夹或 Git 仓库安装；当前版本未声明可从 Pi 插件商店获取。
+## 在 oh-my-pi 中完整使用
+
+在项目根目录预览 OMP 项目文件：
+
+```sh
+yhostack init --platform omp
+```
+
+确认后安装：
+
+```sh
+yhostack init --platform omp --apply
+```
+
+安装到 OMP 原生发现位置 `.omp/`，包括总入口与七个专项技能、`/yhostack` 命令、三个项目代理，以及任务/上下文辅助脚本 `.omp/yhostack/tools/yhostack.py`。OMP 的代理系统由主 Agent 通过 `task` 原生能力按需调用；lead 仍负责需求澄清、产品决定、整合和最终验收。实现者拥有写入工具，研究员和 reviewer 仅有只读工具。
+
+更新前先预览 GitHub `main` 的变更，再应用：
+
+```sh
+yhostack update --platform omp
+yhostack update --platform omp --apply
+```
+
+更新会保留本地修改；只有明确加上 `--overwrite` 才覆盖，覆盖前备份到 `.omp/.update-backups/`。旧安装没有哈希记录时，差异默认视为本地改动并保留。
+
+在 OMP 项目中验证已加载技能：
+
+```sh
+omp skill list
+```
+
+本地项目安装不需要配置 marketplace、修改全局 OMP 设置，也不会自动运行本地源代码扩展。也可把整个 yhostack GitHub 仓库作为 OMP 插件安装到用户级配置，但该方式对用户所有项目可见；若要只应用于当前项目，推荐使用上面的项目文件安装方式。
+
+
 
 ## 项目初始化与工具
 

@@ -1,6 +1,7 @@
 ---
 name: yhostack-researcher
 description: Read-only research delegate for a bounded question in a yhostack task. Use only when researching current technical options, repository architecture, or verified terminology can proceed independently of a user decision.
+tools: read, grep, find, bash, web_search
 ---
 
 # Yhostack Researcher
