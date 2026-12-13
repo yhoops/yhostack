@@ -114,6 +114,46 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(fs.readdirSync(path.join(target, '.claude/agents')).length, 3);
 });
 
+test('Pi installs the project package and exposes both the yhostack command and skill', t => {
+  const { root } = fixture(t);
+  let piCommand = 'pi';
+  let piPrefix = [];
+  if (process.platform === 'win32') {
+    const shim = spawnSync('pwsh', ['-NoProfile', '-Command', '(Get-Command pi).Source'], {
+      encoding: 'utf8', timeout: 10000,
+    });
+    assert.equal(shim.status, 0, shim.stderr);
+    const cli = path.resolve(path.dirname(shim.stdout.trim()),
+      'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js');
+    assert.equal(fs.existsSync(cli), true, `Pi CLI bundle missing at ${cli}`);
+    piCommand = process.execPath;
+    piPrefix = [cli];
+  }
+  const pi = (args, input) => spawnSync(piCommand, [...piPrefix, ...args], {
+    cwd: root, input, encoding: 'utf8', timeout: 30000,
+  });
+  const installed = pi(['install', source, '--local', '--approve']);
+  assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+  const settingsPath = path.join(root, '.pi/settings.json');
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  assert.equal(path.resolve(path.dirname(settingsPath), settings.packages[0]), source);
+
+  const agentDir = path.join(root, 'isolated pi home');
+  const rpc = pi(['--mode', 'rpc', '--agent-dir', agentDir, '--no-session', '--approve',
+    '--no-tools', '--no-context-files', '--no-mcp', '--offline'],
+    '{"type":"get_commands"}\n{"type":"quit"}\n');
+  assert.equal(rpc.status, 0, `${rpc.stdout}\n${rpc.stderr}`);
+  const responses = rpc.stdout.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+  const response = responses.find(message => message.command === 'get_commands');
+  assert.ok(response?.success, rpc.stdout);
+  const commands = response.data.commands;
+  assert.ok(commands.some(command => command.name === 'yhostack' && command.source === 'extension'), JSON.stringify(commands, null, 2));
+  assert.ok(commands.some(command => command.name === 'skill:yhostack' && command.source === 'skill'));
+  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture']) {
+    assert.ok(commands.some(command => command.name === `skill:yhostack-${skill}`), `missing skill ${skill}`);
+  }
+});
+
 test('invalid arguments do not write files', t => {
   const { root, run } = fixture(t);
   for (const args of [['--force'], ['--apply', '--apply'], ['--root']]) {

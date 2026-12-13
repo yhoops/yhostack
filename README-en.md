@@ -42,7 +42,25 @@ From inside the target project, `yhostack init --apply` uses the current directo
 
 The installer adds eight skills, the Python task/context helper, and three agent role prompts to the project's `.claude/` directory. Use `--no-agents` to skip roles. It does not edit settings, root guidance, or project task data. Identical files are kept; different existing files, symlinks/junctions within the destination tree, and invalid destination types stop installation before copying. It does not forcibly upgrade an older installation: compare and back up conflicting files, then deliberately move them aside before retrying. Do not modify the destination concurrently. An I/O failure can leave a partial installation; inspect the reported files and rerun to add missing files. This is not a transactional backup or update manager.
 
-Open a new project session after installation and use `/yhostack`. Python 3 is needed only for the context/task helper, not for copying the skills. This release installs into Claude Code projects only; it does not yet install a Pi-specific runtime.
+Open a new project session after installation and use `/yhostack`. Python 3 is needed only for the context/task helper, not for copying the skills.
+
+## Pi support
+
+Verified with Pi 1.8.0. Pi can install yhostack directly as a native package. From the package checkout's parent directory, install the current local working tree into this project's `.pi/settings.json`:
+
+```sh
+pi install ./yhostack --local --approve
+```
+
+After the Pi project is trusted, the package loads the `/yhostack` command, the main skill, and all seven focused skills. From a release or pushed repository, use the Git source instead:
+
+```sh
+pi install git:github.com/yhoops/yhostack@main --local --approve
+```
+
+`--local` keeps the package attached to the current project. Omit it only when you intentionally want the package available in your personal Pi setup. Pi's package manager owns installation and update behavior; use `pi update` to reconcile packages. The extension registers `/yhostack` and forwards its arguments into Pi's native `/skill:yhostack` command. The agent role prompts remain available to the lead for separate Pi sessions; this package does not pretend Pi has a built-in subagent orchestrator.
+
+Claude Code projects can use the `yhostack init` installer documented above. The npm package is currently local-only (`private: true`), and no npm registry release is available. Pi's Git install does not require an npm publish. The repository does not claim that the package is available through a package gallery.
 
 The npm package is currently local-only (`private: true`). The name `@yhoops/yhostack` is a proposed package name, not a claim of registry availability or ownership. Do not run registry installation examples until a release has actually been published. Publishing, licensing, and automatic upgrades are separate follow-up work.
 

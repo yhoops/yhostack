@@ -2,18 +2,25 @@
   "name": "@yhoops/yhostack",
   "version": "0.1.0",
   "private": true,
-  "description": "Outcome-first engineering skills with a safe project installer",
+  "keywords": ["pi-package"],
+  "description": "Outcome-first engineering skills with native Pi and Claude Code support",
   "license": "UNLICENSED",
   "engines": { "node": ">=22" },
   "bin": { "yhostack": "cli.cjs" },
+  "pi": {
+    "skills": ["./SKILL.md", "./skills"],
+    "extensions": ["./extensions/yhostack.ts"]
+  },
   "files": [
+    "extensions/yhostack.ts",
     "cli.cjs",
     "SKILL.md",
     "skills/*/SKILL.md",
     "agents/yhostack-*.md",
     "tools/yhostack.py",
     "README-en.md",
-    "README-zh.md"
+    "README-zh.md",
+    "README.md"
   ],
   "scripts": { "test": "node --test tools/install.test.cjs" }
 }
