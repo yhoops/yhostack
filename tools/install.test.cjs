@@ -40,6 +40,7 @@ for (const platform of ['claude', 'omp']) {
     assert.equal(fs.existsSync(target), false);
     result = isolatedUserRun(root, ...args, '--apply');
     assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /\| Install \|/);
     for (const asset of getAssets(true, platform, 'user')) {
       assert.deepEqual(fs.readFileSync(path.join(target, asset.destination)), fs.readFileSync(path.join(source, asset.source)));
     }

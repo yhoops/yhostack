@@ -98,9 +98,9 @@ function planInstall(rootArg, agents, platform, scope) {
   return { root, platform, scope, files, manifestRelative, manifestPath, metadata };
 }
 
-function showPlan(plans) {
+function showPlan(plans, apply) {
   for (const plan of plans) {
-    console.log(`yhostack ${version} | Preview | ${plan.platform} | ${plan.scope} | ${plan.root}`);
+    console.log(`yhostack ${version} | ${apply ? 'Install' : 'Preview'} | ${plan.platform} | ${plan.scope} | ${plan.root}`);
     for (const file of plan.files) console.log(`${file.exists ? 'Keep' : 'Add '} ${file.relative}`);
   }
 }
@@ -184,7 +184,7 @@ async function runInit(args) {
         throw new Error('Selected Agent user roots overlap; choose separate roots. No files written.');
       }
     }
-    showPlan(plans);
+    showPlan(plans, options.apply);
     if (!options.apply && rl) options.apply = (await choose('Apply this plan? / 确认安装? [y/N]: ', ['y', 'Y', 'n', 'N'], 'N')).toLowerCase() === 'y';
     if (!options.apply) {
       console.log('No files written. Add --apply to install.');
