@@ -148,11 +148,12 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 | 界面或交互方向未定 | [prototype](skills/yhostack-prototype/SKILL.md) · 比较真实原型 |
 | Bug、性能或重要行为待验证 | [verify](skills/yhostack-verify/SKILL.md) · 用运行证据判断 |
 | 接入项目、查找适用指导 | [init](skills/yhostack-init/SKILL.md) · 预览优先、按路径选择 |
-| 任务较大或需要跨会话 | [task](skills/yhostack-task/SKILL.md) · 一份可归档恢复记录 |
+| 工作跨多个步骤、目标较多或可能跨会话 | [task](skills/yhostack-task/SKILL.md) · 一份当前状态记录和追加式决策日志 |
 | 经验需要沉淀 | [knowledge](skills/yhostack-knowledge/SKILL.md) · 选择唯一权威归属 |
 | 代码越来越难改 | [architecture](skills/yhostack-architecture/SKILL.md) · 提出有证据的改进 |
 | 功能规划需要外部专项能力 | [skill-discovery](skills/yhostack-skill-discovery/SKILL.md) · 查重、研究后推荐，仅经确认安装到项目 |
-| 工作流需要体检 | [check-health](skills/yhostack-check-health/SKILL.md) · 盘点、加检查、盲测后正向优化 |
+
+yhostack-check-health 不属于 `/yhostack` 的任务路由；只有你直接调用该技能时，才用于检查和精简 yhostack 自身的指导文档（例如重复的 SKILL.md 内容），不用于检查目标项目健康状况。
 
 新项目选技术栈时，Agent 必须先用大白话给出近期主流方案与来源，并询问你最重视的首屏、点击响应、吞吐量还是成本，再由你选择；不能凭模型记忆声称技术栈“最主流”。
 
@@ -205,7 +206,7 @@ yhostack update --scope user --platform omp
 </details>
 
 <details>
-<summary><strong>使用可选的任务与上下文工具</strong></summary>
+<summary><strong>使用任务记录与上下文工具</strong></summary>
 
 辅助工具只依赖 Python 标准库。下面命令从本仓库的上一级目录执行，将 `<项目路径>` 换成实际目录：
 
@@ -214,6 +215,7 @@ python ./yhostack/tools/yhostack.py --root <项目路径> init
 python ./yhostack/tools/yhostack.py --root <项目路径> init --apply
 python ./yhostack/tools/yhostack.py --root <项目路径> context src/billing/handler.py
 python ./yhostack/tools/yhostack.py --root <项目路径> task new --slug export-report --title "导出报表"
+python ./yhostack/tools/yhostack.py --root <项目路径> task log --slug export-report --phase plan --decision "保留现有任务状态并增加决策记录" --why "支持跨会话恢复并避免重复讨论" --evidence docs/product-brief.md --result open
 python ./yhostack/tools/yhostack.py --root <项目路径> task list
 # 验证后，在 ## Acceptance criteria 下每行填写一项 - [x] 已验证的结果。
 python ./yhostack/tools/yhostack.py --root <项目路径> task archive --slug export-report
@@ -230,6 +232,8 @@ python ./yhostack/tools/yhostack.py --root <项目路径> config set --max-concu
 协调器会按该上限启动独立研究、比较和只读验证；共享写入仍串行。
 
 `init` 只预览，加 `--apply` 才创建最小配置和任务目录，不生成根指导文件。`context` 显式查找目标路径适用的项目指导和规则，不是自动上下文钩子。已有任务系统时沿用它，不另建平行记录。
+
+多步骤、目标较多或可能跨会话的工作默认建立一个任务文件；新任务同时创建追加式 `<slug>.decisions.tsv`。在关键决策、可验收切片完成、方案改变、阻塞、暂停和最终验证时记录决定、原因、证据指针与结果，不记流水账。任务文件保存当前状态；日志只保留后续无法从最终代码还原的过程。建议由协调器在每次工作的关键节点调用 `task log`，而不是等工作结束后补日志。
 
 安装后的工具位置：Claude Code 为 `.claude/skills/yhostack/tools/yhostack.py`，OMP 为 `.omp/yhostack/tools/yhostack.py`，Codex 为 `.agents/skills/yhostack/tools/yhostack.py`。
 

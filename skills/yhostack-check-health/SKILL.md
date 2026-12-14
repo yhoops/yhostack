@@ -1,9 +1,11 @@
 ---
 name: yhostack-check-health
-description: Positively audit and improve a yhostack installation's stability, efficiency, and usefulness.
+description: Audit yhostack's own agent-facing guidance for redundancy while preserving user-visible capabilities.
 ---
 
 # yhostack-check-health
+
+Run only when the user invokes this skill directly. It maintains yhostack's own workflow instructions; it is not a project-task route or a check of the target project's health.
 
 Actively maintain the workflow. Prefer a small, verified improvement over a large rewrite. Never remove a capability because one task did not use it. Keep a clean rollback point and preserve unrelated user changes.
 

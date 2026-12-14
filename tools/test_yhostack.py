@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -133,13 +134,27 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(initialized.returncode, 0, initialized.stderr)
         create = self.run_cli("task", "new", "--slug", "payment-export", "--title", "Payment export")
         task_path = self.root / ".yhostack" / "tasks" / "payment-export.md"
+        log_path = self.root / ".yhostack" / "tasks" / "payment-export.decisions.tsv"
         first_contents = task_path.read_text(encoding="utf-8")
         create_again = self.run_cli("task", "new", "--slug", "payment-export", "--title", "Different title")
 
         self.assertEqual(create.returncode, 0, create.stderr)
         self.assertEqual(create_again.returncode, 0, create_again.stderr)
         self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), "ts\tphase\tdecision\twhy\tevidence\tresult\n")
         self.assertIn("already exists", create_again.stdout.lower())
+
+        logged = self.run_cli(
+            "task", "log", "--slug", "payment-export", "--phase", "plan",
+            "--decision", "kept the local record", "--why", "resume work safely",
+            "--evidence", "docs/plan.md\nnext\tcell", "--result", "=HYPERLINK(example)",
+        )
+        self.assertEqual(logged.returncode, 0, logged.stderr)
+        log_lines = log_path.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(log_lines), 2)
+        self.assertEqual(log_lines[1].split("\t")[1:], [
+            "plan", "kept the local record", "resume work safely", "docs/plan.md next cell", "'=HYPERLINK(example)",
+        ])
 
         pending = self.run_cli("task", "archive", "--slug", "payment-export")
         self.assertEqual(pending.returncode, 2)
@@ -149,17 +164,102 @@ class YhostackCliTests(unittest.TestCase):
         task_path.write_text(completed_contents, encoding="utf-8")
         archive = self.run_cli("task", "archive", "--slug", "payment-export")
         archived = list((self.root / ".yhostack" / "tasks" / "archive").rglob("payment-export.md"))
+        archived_logs = list((self.root / ".yhostack" / "tasks" / "archive").rglob("payment-export.decisions.tsv"))
         archive_again = self.run_cli("task", "archive", "--slug", "payment-export")
 
         self.assertEqual(archive.returncode, 0, archive.stderr)
         self.assertEqual(len(archived), 1)
+        self.assertEqual(len(archived_logs), 1)
+        self.assertEqual(archived_logs[0].read_text(encoding="utf-8"), "\n".join(log_lines) + "\n")
         archived_contents = archived[0].read_text(encoding="utf-8")
         self.assertIn("status: archived", archived_contents)
         self.assertEqual(archived_contents.split("\n---\n", 1)[1], completed_contents.split("\n---\n", 1)[1])
         self.assertNotIn("payment-export", self.run_cli("task", "list").stdout)
         self.assertFalse(task_path.exists())
+        self.assertFalse(log_path.exists())
         self.assertEqual(archive_again.returncode, 0, archive_again.stderr)
         self.assertIn("already archived", archive_again.stdout.lower())
+
+    def test_task_log_requires_active_task(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        result = self.run_cli(
+            "task", "log", "--slug", "missing", "--phase", "start",
+            "--decision", "x", "--why", "y", "--evidence", "z", "--result", "open",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("active task not found", result.stderr)
+        self.assertFalse((self.root / ".yhostack" / "tasks" / "missing.decisions.tsv").exists())
+
+    def test_task_log_refuses_to_append_to_malformed_history(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
+        log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
+        original = "not a decision log\n"
+        log_path.write_text(original, encoding="utf-8")
+
+        result = self.run_cli(
+            "task", "log", "--slug", "sample", "--phase", "build",
+            "--decision", "decision", "--why", "reason", "--evidence", "src/file.py", "--result", "open",
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid header", result.stderr)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), original)
+
+    def test_task_new_refuses_orphaned_decision_log(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
+        log_path.write_text("ts\tphase\tdecision\twhy\tevidence\tresult\n", encoding="utf-8")
+
+        result = self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("decision log exists without an active task", result.stderr)
+        self.assertFalse((self.root / ".yhostack" / "tasks" / "sample.md").exists())
+        self.assertEqual(log_path.read_text(encoding="utf-8"), "ts\tphase\tdecision\twhy\tevidence\tresult\n")
+
+    def test_task_archive_refuses_to_overwrite_either_archived_record(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
+        tasks = self.root / ".yhostack" / "tasks"
+        task_path = tasks / "sample.md"
+        task_contents = task_path.read_text(encoding="utf-8").replace("- [ ]", "- [x] Verified")
+        task_path.write_text(task_contents, encoding="utf-8")
+        log_path = tasks / "sample.decisions.tsv"
+        log_contents = log_path.read_text(encoding="utf-8") + "2026-12-14T00:00:00Z\tstart\tkept\tbecause\tfixture.md\topen\n"
+        log_path.write_text(log_contents, encoding="utf-8")
+        archive_year = self.root / ".yhostack" / "tasks" / "archive" / datetime.now(timezone.utc).strftime("%Y")
+        archive_year.mkdir(parents=True)
+        (archive_year / "sample.decisions.tsv").write_text("keep", encoding="utf-8")
+
+        result = self.run_cli("task", "archive", "--slug", "sample")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("archive destination already exists", result.stderr)
+        self.assertEqual(task_path.read_text(encoding="utf-8"), task_contents)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), log_contents)
+        self.assertEqual((archive_year / "sample.decisions.tsv").read_text(encoding="utf-8"), "keep")
+
+    def test_task_log_rejects_linked_log(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
+        log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
+        log_path.unlink()
+        outside = self.root.parent / (self.root.name + "-outside-decisions.tsv")
+        outside.write_text("keep", encoding="utf-8")
+        self.addCleanup(lambda: outside.unlink(missing_ok=True))
+        try:
+            log_path.symlink_to(outside)
+        except OSError as error:
+            self.skipTest("symlinks unavailable: {}".format(error))
+
+        result = self.run_cli(
+            "task", "log", "--slug", "sample", "--phase", "build",
+            "--decision", "decision", "--why", "reason", "--evidence", "src/file.py", "--result", "open",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("refusing linked decision log", result.stderr)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
 
     def test_task_archive_refuses_incomplete_or_unstructured_acceptance_criteria(self):
         initialized = self.run_cli("init", "--apply")

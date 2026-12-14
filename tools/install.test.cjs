@@ -183,6 +183,10 @@ test('installs exact assets, supports spaces, preserves user files and repeats s
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/SKILL.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/SKILL.md'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack-task/SKILL.md'), 'utf8'),
+    fs.readFileSync(path.join(source, 'skills/yhostack-task/SKILL.md'), 'utf8'));
+  assert.match(fs.readFileSync(path.join(root, '.claude/skills/yhostack/SKILL.md'), 'utf8'),
+    /substantial work with multiple outcomes[\s\S]*before implementation/i);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
   assert.equal(fs.readdirSync(path.join(root, '.claude/skills')).length, 10);

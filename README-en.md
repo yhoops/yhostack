@@ -148,11 +148,12 @@ Start at the first unmet outcome. Small changes stay with one owner. For uncerta
 | An unsettled interface or interaction | [prototype](skills/yhostack-prototype/SKILL.md) · Compare real options |
 | A bug, performance claim, or risky behavior | [verify](skills/yhostack-verify/SKILL.md) · Evidence from execution |
 | Project setup or scoped guidance | [init](skills/yhostack-init/SKILL.md) · Preview first, select by path |
-| A large or cross-session task | [task](skills/yhostack-task/SKILL.md) · One archivable recovery record |
+| Work with multiple steps, outcomes, or session boundaries | [task](skills/yhostack-task/SKILL.md) · Current state plus an append-only decision log |
 | A lesson worth preserving | [knowledge](skills/yhostack-knowledge/SKILL.md) · One authoritative home |
 | A codebase getting hard to change | [architecture](skills/yhostack-architecture/SKILL.md) · Evidence-backed improvements |
 | Feature planning needs an external specialist | [skill-discovery](skills/yhostack-skill-discovery/SKILL.md) · Check overlap, research, recommend and install only to the project after confirmation |
-| The workflow needs maintenance | [check-health](skills/yhostack-check-health/SKILL.md) · Inventory, enforce, blind-test and improve positively |
+
+`yhostack-check-health` is not a `/yhostack` task route. Invoke it directly only to audit or trim yhostack's own guidance (for example, redundant `SKILL.md` content); it does not check a target project's health.
 
 For a new project, the agent must explain current mainstream stack options in plain language, link recent evidence, and ask whether first-screen time, interaction latency, throughput, or cost matters most before choosing.
 
@@ -207,7 +208,7 @@ On older installs without hashes, differences are conservatively treated as loca
 </details>
 
 <details>
-<summary><strong>Use the optional task/context helper</strong></summary>
+<summary><strong>Use task records and the context helper</strong></summary>
 
 The helper uses Python's standard library only. Run these commands from the checkout's parent directory and replace `<project-path>`:
 The per-project concurrency cap lives in `.yhostack/config.json`; it defaults to 20 and accepts 1–64:
@@ -225,12 +226,15 @@ python ./yhostack/tools/yhostack.py --root <project-path> init
 python ./yhostack/tools/yhostack.py --root <project-path> init --apply
 python ./yhostack/tools/yhostack.py --root <project-path> context src/billing/handler.py
 python ./yhostack/tools/yhostack.py --root <project-path> task new --slug export-report --title "Export report"
+python ./yhostack/tools/yhostack.py --root <project-path> task log --slug export-report --phase plan --decision "Keep task state and add a decision trail" --why "Resume across sessions without repeating decisions" --evidence docs/product-brief.md --result open
 python ./yhostack/tools/yhostack.py --root <project-path> task list
 # After verification: under ## Acceptance criteria use one - [x] result per line.
 python ./yhostack/tools/yhostack.py --root <project-path> task archive --slug export-report
 ```
 
 `init` previews; `--apply` creates minimal configuration and task directories without generating root guidance. `context` explicitly discovers project guidance and rules for the target paths; it is not an automatic context hook. Keep an existing task system instead of creating parallel records.
+
+Substantial, multi-step, or likely cross-session work defaults to one task file; `task new` also creates an append-only `<slug>.decisions.tsv`. Log key decisions, completed verifiable slices, pivots, blockers, pauses, and final verification with reasons, evidence pointers, and results, not routine actions. The task file owns current state; the log preserves process facts that cannot be recovered from the final code. The coordinator should append entries at meaningful checkpoints rather than trying to reconstruct the trail at the end.
 
 Installed helper locations: `.claude/skills/yhostack/tools/yhostack.py` for Claude Code, `.omp/yhostack/tools/yhostack.py` for OMP, and `.agents/skills/yhostack/tools/yhostack.py` for Codex.
 

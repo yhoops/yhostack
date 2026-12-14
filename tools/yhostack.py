@@ -15,6 +15,8 @@ CONFIG_RELATIVE = Path(".yhostack") / "config.json"
 DEFAULT_TASKS_DIR = ".yhostack/tasks"
 DEFAULT_MAX_CONCURRENCY = 20
 MAX_CONCURRENCY = 64
+DECISION_LOG_SUFFIX = ".decisions.tsv"
+DECISION_LOG_HEADER = "ts\tphase\tdecision\twhy\tevidence\tresult\n"
 GUIDANCE_NAMES = ("AGENTS.md", "CLAUDE.md")
 PROJECT_MARKERS = (
     "package.json",
@@ -304,6 +306,53 @@ def task_slug(value):
     return value
 
 
+def decision_log_path(tasks, slug):
+    return tasks / (slug + DECISION_LOG_SUFFIX)
+
+
+def ensure_decision_log(path):
+    if path.is_symlink():
+        raise YhostackError("refusing linked decision log: {}".format(path))
+    if not path.exists():
+        atomic_write(path, DECISION_LOG_HEADER)
+    if not path.is_file():
+        raise YhostackError("decision log is not a file: {}".format(path))
+    if path.stat().st_size == 0:
+        atomic_write(path, DECISION_LOG_HEADER)
+        return "\n"
+    contents = path.read_bytes()
+    header = DECISION_LOG_HEADER.encode("utf-8")
+    if contents.startswith(header):
+        newline = "\n"
+    elif contents.startswith(header[:-1] + b"\r\n"):
+        newline = "\r\n"
+    else:
+        raise YhostackError("decision log has an invalid header: {}".format(path))
+    if not contents.endswith(b"\n"):
+        raise YhostackError("decision log has an incomplete final row: {}".format(path))
+    if contents.endswith(b"\r\n"):
+        newline = "\r\n"
+    return newline
+
+
+def clean_log_cell(value):
+    cleaned = str(value).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    if cleaned.startswith(("=", "+", "-", "@")):
+        return "'" + cleaned
+    return cleaned
+
+
+def append_decision_log(path, phase, decision, why, evidence, result):
+    values = (phase, decision, why, evidence, result)
+    if any(not str(value).strip() for value in values):
+        raise YhostackError("task log fields cannot be empty")
+    newline = ensure_decision_log(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = "\t".join([now_utc()] + [clean_log_cell(value) for value in values]) + newline
+    with path.open("a", encoding="utf-8", newline="") as stream:
+        stream.write(row)
+
+
 def task_template(slug, title):
     stamp = now_utc()
     return """---
@@ -366,8 +415,20 @@ def handle_task_new(args):
     if archived:
         print("Task already archived: {}".format(relative_posix(archived[0], root)))
         return 0
+    log = decision_log_path(tasks, slug)
+    if log.exists() or log.is_symlink():
+        raise YhostackError("decision log exists without an active task: {}".format(relative_posix(log, root)))
     atomic_write(active, task_template(slug, args.title))
+    try:
+        ensure_decision_log(log)
+    except (OSError, YhostackError):
+        if active.exists():
+            active.unlink()
+        if log.exists() and not log.is_symlink():
+            log.unlink()
+        raise
     print("Created task: {}".format(relative_posix(active, root)))
+    print("Created decision log: {}".format(relative_posix(log, root)))
     return 0
 
 
@@ -384,6 +445,22 @@ def handle_task_list(args):
         return 0
     for path in active:
         print("- {}".format(relative_posix(path, root)))
+    return 0
+
+
+def handle_task_log(args):
+    root = args.root.resolve()
+    config = load_config(root)
+    tasks = task_directory(root, config)
+    slug = task_slug(args.slug)
+    source = tasks / (slug + ".md")
+    if source.is_symlink():
+        raise YhostackError("refusing linked task record: {}".format(relative_posix(source, root)))
+    if not source.is_file():
+        raise YhostackError("active task not found: {}".format(slug))
+    log = decision_log_path(tasks, slug)
+    append_decision_log(log, args.phase, args.decision, args.why, args.evidence, args.result)
+    print("Logged decision: {}".format(relative_posix(log, root)))
     return 0
 
 
@@ -423,6 +500,8 @@ def handle_task_archive(args):
     tasks = task_directory(root, config)
     slug = task_slug(args.slug)
     source = tasks / (slug + ".md")
+    if source.is_symlink():
+        raise YhostackError("refusing linked task record: {}".format(relative_posix(source, root)))
     if not source.is_file():
         existing = archived_paths(tasks, slug)
         if existing:
@@ -432,19 +511,44 @@ def handle_task_archive(args):
 
     contents = source.read_text(encoding="utf-8")
     ensure_acceptance_complete(contents)
+    log_source = decision_log_path(tasks, slug)
+    if log_source.is_symlink() or (log_source.exists() and not log_source.is_file()):
+        raise YhostackError("decision log is not a file: {}".format(relative_posix(log_source, root)))
+    if log_source.exists():
+        ensure_decision_log(log_source)
+    log_contents = log_source.read_text(encoding="utf-8") if log_source.is_file() else None
     year = datetime.now(timezone.utc).strftime("%Y")
     destination = tasks / "archive" / year / (slug + ".md")
-    if destination.exists():
+    log_destination = tasks / "archive" / year / (slug + DECISION_LOG_SUFFIX)
+    if destination.exists() or (log_contents is not None and log_destination.exists()):
         raise YhostackError("archive destination already exists: {}".format(relative_posix(destination, root)))
     updated = set_task_status(contents, "archived")
-    # Publish the completed copy before removing the only active record.
-    atomic_write(destination, updated)
+    written = []
+    source_removed = False
+    log_removed = False
     try:
+        atomic_write(destination, updated)
+        written.append(destination)
+        if log_contents is not None:
+            atomic_write(log_destination, log_contents)
+            written.append(log_destination)
         source.unlink()
+        source_removed = True
+        if log_contents is not None:
+            log_source.unlink()
+            log_removed = True
     except OSError:
-        destination.unlink()
+        if source_removed and not source.exists():
+            atomic_write(source, contents)
+        if log_removed and log_contents is not None and not log_source.exists():
+            atomic_write(log_source, log_contents)
+        for path in written:
+            if path.exists():
+                path.unlink()
         raise
     print("Archived task: {}".format(relative_posix(destination, root)))
+    if log_contents is not None:
+        print("Archived decision log: {}".format(relative_posix(log_destination, root)))
     return 0
 
 
@@ -483,6 +587,18 @@ def build_parser():
 
     listing = task_commands.add_parser("list", help="list active task records")
     listing.set_defaults(handler=handle_task_list)
+
+    log = task_commands.add_parser(
+        "log", help="append one decision or checkpoint to the active task log",
+        description="Append one key decision, completed slice, failure, blocker, pause, or verification result.",
+    )
+    log.add_argument("--slug", required=True)
+    log.add_argument("--phase", required=True)
+    log.add_argument("--decision", required=True)
+    log.add_argument("--why", required=True)
+    log.add_argument("--evidence", required=True)
+    log.add_argument("--result", required=True)
+    log.set_defaults(handler=handle_task_log)
 
     archive = task_commands.add_parser(
         "archive", help="move a completed task into a year archive",
