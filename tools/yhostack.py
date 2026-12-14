@@ -13,6 +13,8 @@ from pathlib import Path
 
 CONFIG_RELATIVE = Path(".yhostack") / "config.json"
 DEFAULT_TASKS_DIR = ".yhostack/tasks"
+DEFAULT_MAX_CONCURRENCY = 20
+MAX_CONCURRENCY = 64
 GUIDANCE_NAMES = ("AGENTS.md", "CLAUDE.md")
 PROJECT_MARKERS = (
     "package.json",
@@ -59,7 +61,7 @@ def load_config(root, create_default=False):
     path = config_path(root)
     if not path.exists():
         if create_default:
-            return {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": []}
+            return {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": [], "workflow": {"max_concurrency": DEFAULT_MAX_CONCURRENCY}}
         raise YhostackError("yhostack is not initialized; run `init --apply` first")
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
@@ -71,6 +73,12 @@ def load_config(root, create_default=False):
         raise YhostackError("config `contexts` must be a list")
     if not isinstance(config.get("tasks_dir", DEFAULT_TASKS_DIR), str):
         raise YhostackError("config `tasks_dir` must be a project-relative path")
+    workflow = config.get("workflow", {})
+    if not isinstance(workflow, dict):
+        raise YhostackError("config `workflow` must be an object")
+    concurrency = workflow.get("max_concurrency", DEFAULT_MAX_CONCURRENCY)
+    if not isinstance(concurrency, int) or isinstance(concurrency, bool) or not 1 <= concurrency <= MAX_CONCURRENCY:
+        raise YhostackError("config `workflow.max_concurrency` must be an integer from 1 to {}".format(MAX_CONCURRENCY))
     return config
 
 
@@ -117,11 +125,12 @@ def handle_init(args):
         state = "existing configuration will be preserved" if config.exists() else "preview only; no files changed"
         print("yhostack init: {}".format(state))
         print("Apply will create only .yhostack/config.json and the active/archive task directories.")
+        print("Default workflow.max_concurrency: {} (change with `config set --max-concurrency N`).".format(DEFAULT_MAX_CONCURRENCY))
         print("It will not create or overwrite AGENTS.md, CLAUDE.md, skills, or package specs.")
         return 0
 
     if not config.exists():
-        initial = {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": []}
+        initial = {"version": 1, "tasks_dir": DEFAULT_TASKS_DIR, "contexts": [], "workflow": {"max_concurrency": DEFAULT_MAX_CONCURRENCY}}
         atomic_write(config, json.dumps(initial, indent=2) + "\n")
         print("Created .yhostack/config.json")
     else:
@@ -132,6 +141,7 @@ def handle_init(args):
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "archive").mkdir(parents=True, exist_ok=True)
     print("Ready: {} and {}/archive".format(relative_posix(tasks, root), relative_posix(tasks, root)))
+    print("Workflow max concurrency: {}".format(loaded.get("workflow", {}).get("max_concurrency", DEFAULT_MAX_CONCURRENCY)))
     return 0
 
 
@@ -259,6 +269,28 @@ def handle_context(args):
     else:
         print("No matching project guidance found for: {}".format(", ".join(args.paths)))
     print("Targets: {}".format(", ".join(args.paths)))
+    return 0
+
+
+
+def handle_config_show(args):
+    root = args.root.resolve()
+    config = load_config(root)
+    print(json.dumps(config, indent=2, ensure_ascii=False))
+    return 0
+
+
+def handle_config_set(args):
+    root = args.root.resolve()
+    config = load_config(root)
+    if args.max_concurrency is None:
+        raise YhostackError("config set requires --max-concurrency")
+    if not 1 <= args.max_concurrency <= MAX_CONCURRENCY:
+        raise YhostackError("--max-concurrency must be from 1 to {}".format(MAX_CONCURRENCY))
+    workflow = config.setdefault("workflow", {})
+    workflow["max_concurrency"] = args.max_concurrency
+    atomic_write(config_path(root), json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+    print("Set workflow.max_concurrency = {}".format(args.max_concurrency))
     return 0
 
 
@@ -432,6 +464,14 @@ def build_parser():
     context = commands.add_parser("context", help="list guidance that applies to target paths")
     context.add_argument("paths", nargs="+", help="project-relative file or directory paths")
     context.set_defaults(handler=handle_context)
+
+    config_command = commands.add_parser("config", help="inspect or change workflow configuration")
+    config_commands = config_command.add_subparsers(dest="config_command", required=True)
+    config_show = config_commands.add_parser("show", help="show project workflow configuration")
+    config_show.set_defaults(handler=handle_config_show)
+    config_set = config_commands.add_parser("set", help="change project workflow configuration")
+    config_set.add_argument("--max-concurrency", type=int, required=True)
+    config_set.set_defaults(handler=handle_config_set)
 
     task = commands.add_parser("task", help="manage one living record per substantial task")
     task_commands = task.add_subparsers(dest="task_command", required=True)

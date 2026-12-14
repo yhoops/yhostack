@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const skills = [
   'discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture',
+  'skill-discovery', 'check-health',
 ];
 const roles = ['implementer', 'researcher', 'reviewer'];
 

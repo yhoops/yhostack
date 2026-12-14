@@ -40,6 +40,7 @@ class YhostackCliTests(unittest.TestCase):
         config = json.loads(config_path.read_text(encoding="utf-8"))
         self.assertEqual(config["version"], 1)
         self.assertEqual(config["contexts"], [])
+        self.assertEqual(config["workflow"]["max_concurrency"], 20)
         self.assertTrue((self.root / config["tasks_dir"] / "archive").is_dir())
 
         config["owner"] = "keep"
@@ -48,7 +49,34 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["owner"], "keep")
 
+    def test_config_set_changes_only_the_concurrency_limit(self):
+        initialized = self.run_cli("init", "--apply")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        config_path = self.root / ".yhostack" / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config["owner"] = "keep"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+
+        changed = self.run_cli("config", "set", "--max-concurrency", "8")
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        updated = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(updated["workflow"]["max_concurrency"], 8)
+        self.assertEqual(updated["owner"], "keep")
+        self.assertEqual(json.loads(self.run_cli("config", "show").stdout), updated)
+
+        for value in ("0", "65"):
+            invalid = self.run_cli("config", "set", "--max-concurrency", value)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8")), updated)
+
+        config["workflow"]["max_concurrency"] = True
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        malformed = self.run_cli("config", "show")
+        self.assertEqual(malformed.returncode, 2)
+        self.assertIn("max_concurrency", malformed.stderr)
+
     def test_context_selects_ancestor_and_matching_guidance_only(self):
+
         (self.root / "CLAUDE.md").write_text("root instructions", encoding="utf-8")
         (self.root / "src" / "billing").mkdir(parents=True)
         (self.root / "src" / "AGENTS.md").write_text("src instructions", encoding="utf-8")

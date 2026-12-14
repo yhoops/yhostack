@@ -107,7 +107,7 @@ Magpie is a skill manager, not a separate Agent platform. The safest user-level 
 
 ```sh
 yhostack init --scope user --platform codex --apply
-magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture
+magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture yhostack-skill-discovery yhostack-check-health
 ```
 
 You can also add `skills/yhostack/` and each `skills/yhostack-*/` folder in Magpie **Library → Skills**, then select Codex. For a project, import the skills into Magpie first, then use `magpie library project add <project>` and `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`. Do not let Magpie and `yhostack init` manage the same directories at once. See [Magpie Library docs](https://usemagpie.ai/docs/library) and [Codex Skills docs](https://developers.openai.com/codex/build-skills).
@@ -132,7 +132,7 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 Open a new session and invoke yhostack natively: `$yhostack` in Codex, `/yhostack` where the host exposes slash commands. You do not need to memorize specialist skill names.
 
-**Installation boundaries:** Project and user installs do not change settings, root guidance, or task data. All targets receive the coordinator, seven focused skills, and the helper. Claude Code and OMP additionally receive three optional roles; Codex uses its native subagents. `--no-agents` skips the role files. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting multiple Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
+**Installation boundaries:** Project and user installs do not change settings, root guidance, or task data. All targets receive the coordinator, nine focused skills, and the helper. Claude Code and OMP additionally receive three optional roles; Codex uses its native subagents. `--no-agents` skips the role files. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting multiple Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
 
 ## How it works
 
@@ -151,6 +151,10 @@ Start at the first unmet outcome. Small changes stay with one owner. For uncerta
 | A large or cross-session task | [task](skills/yhostack-task/SKILL.md) · One archivable recovery record |
 | A lesson worth preserving | [knowledge](skills/yhostack-knowledge/SKILL.md) · One authoritative home |
 | A codebase getting hard to change | [architecture](skills/yhostack-architecture/SKILL.md) · Evidence-backed improvements |
+| Feature planning needs an external specialist | [skill-discovery](skills/yhostack-skill-discovery/SKILL.md) · Check overlap, research, recommend and install only to the project after confirmation |
+| The workflow needs maintenance | [check-health](skills/yhostack-check-health/SKILL.md) · Inventory, enforce, blind-test and improve positively |
+
+For a new project, the agent must explain current mainstream stack options in plain language, link recent evidence, and ask whether first-screen time, interaction latency, throughput, or cost matters most before choosing.
 
 Before specialized work, inspect available project and harness skills. Load only applicable skills and tell the user their names and purpose. If none fits, investigate directly; do not install or pile on unrelated skills. The coordinator routes, and details load on demand rather than loading every skill in full.
 
@@ -206,6 +210,15 @@ On older installs without hashes, differences are conservatively treated as loca
 <summary><strong>Use the optional task/context helper</strong></summary>
 
 The helper uses Python's standard library only. Run these commands from the checkout's parent directory and replace `<project-path>`:
+The per-project concurrency cap lives in `.yhostack/config.json`; it defaults to 20 and accepts 1–64:
+
+```sh
+python ./yhostack/tools/yhostack.py --root <project-path> config show
+python ./yhostack/tools/yhostack.py --root <project-path> config set --max-concurrency 6
+```
+
+The coordinator uses this limit for independent research, comparisons, and read-only checks. Shared writes remain serialized.
+
 
 ```sh
 python ./yhostack/tools/yhostack.py --root <project-path> init

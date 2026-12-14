@@ -107,10 +107,10 @@ Magpie 不是独立 Agent 平台，而是可把技能交给 Codex 的管理器�
 
 ```sh
 yhostack init --scope user --platform codex --apply
-magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture
+magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture yhostack-skill-discovery yhostack-check-health
 ```
 
-也可以在 Magpie **Library → Skills** 中添加本仓库的 `skills/yhostack/` 和七个 `skills/yhostack-*` 文件夹，并勾选 Codex；Library 会按 Codex 的技能目录同步。项目级使用时，先把技能导入 Magpie，再运行 `magpie library project add <project>` 与 `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`。不要同时让 Magpie 与 `yhostack init` 管理同一批目录，避免来源冲突。参见 [Magpie Library 文档](https://usemagpie.ai/docs/library) 与 [Codex Skills 文档](https://developers.openai.com/codex/build-skills)。
+也可以在 Magpie **Library → Skills** 中添加本仓库的 `skills/yhostack/` 和九个 `skills/yhostack-*` 文件夹，并勾选 Codex；Library 会按 Codex 的技能目录同步。项目级使用时，先把技能导入 Magpie，再运行 `magpie library project add <project>` 与 `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`。不要同时让 Magpie 与 `yhostack init` 管理同一批目录，避免来源冲突。参见 [Magpie Library 文档](https://usemagpie.ai/docs/library) 与 [Codex Skills 文档](https://developers.openai.com/codex/build-skills)。
 
 #### Pi
 
@@ -132,7 +132,7 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 安装后，在目标项目开启新会话并调用技能：Codex 使用 `$yhostack`，支持斜杠命令的环境使用 `/yhostack`。无需先记住专项技能名称。
 
-**安装边界：** Claude Code / OMP / Codex 的项目级与用户级安装都不修改设置、根目录指导文件或任务数据；默认包含总入口、七个专项技能与辅助工具；Claude Code / OMP 还包含三个可选助手角色，`--no-agents` 可跳过这些角色。相同文件保留，不同内容的同名文件、无效安装清单或链接路径会使安装停止；选择多个 Agent 时先检查所有目标，任何目标冲突都不写入。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
+**安装边界：** Claude Code / OMP / Codex 的项目级与用户级安装都不修改设置、根目录指导文件或任务数据；默认包含总入口、九个专项技能与辅助工具；Claude Code / OMP 还包含三个可选助手角色，`--no-agents` 可跳过这些角色。相同文件保留，不同内容的同名文件、无效安装清单或链接路径会使安装停止；选择多个 Agent 时先检查所有目标，任何目标冲突都不写入。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
 
 ## 工作方式
 
@@ -151,6 +151,10 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 | 任务较大或需要跨会话 | [task](skills/yhostack-task/SKILL.md) · 一份可归档恢复记录 |
 | 经验需要沉淀 | [knowledge](skills/yhostack-knowledge/SKILL.md) · 选择唯一权威归属 |
 | 代码越来越难改 | [architecture](skills/yhostack-architecture/SKILL.md) · 提出有证据的改进 |
+| 功能规划需要外部专项能力 | [skill-discovery](skills/yhostack-skill-discovery/SKILL.md) · 查重、研究后推荐，仅经确认安装到项目 |
+| 工作流需要体检 | [check-health](skills/yhostack-check-health/SKILL.md) · 盘点、加检查、盲测后正向优化 |
+
+新项目选技术栈时，Agent 必须先用大白话给出近期主流方案与来源，并询问你最重视的首屏、点击响应、吞吐量还是成本，再由你选择；不能凭模型记忆声称技术栈“最主流”。
 
 专业领域任务先检查项目与当前环境已有的专项技能，只加载适用项，并告知你本次调用的名称和用途；没有匹配就自行调查处理，不临时安装或堆砌无关技能。总入口负责路由，细节按需读取，不把所有技能全文一次载入。
 
@@ -214,6 +218,16 @@ python ./yhostack/tools/yhostack.py --root <项目路径> task list
 # 验证后，在 ## Acceptance criteria 下每行填写一项 - [x] 已验证的结果。
 python ./yhostack/tools/yhostack.py --root <项目路径> task archive --slug export-report
 ```
+
+
+项目并发上限保存在 `.yhostack/config.json`，默认 20，允许 1–64：
+
+```sh
+python ./yhostack/tools/yhostack.py --root <项目路径> config show
+python ./yhostack/tools/yhostack.py --root <项目路径> config set --max-concurrency 6
+```
+
+协调器会按该上限启动独立研究、比较和只读验证；共享写入仍串行。
 
 `init` 只预览，加 `--apply` 才创建最小配置和任务目录，不生成根指导文件。`context` 显式查找目标路径适用的项目指导和规则，不是自动上下文钩子。已有任务系统时沿用它，不另建平行记录。
 

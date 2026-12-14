@@ -185,7 +185,7 @@ test('installs exact assets, supports spaces, preserves user files and repeats s
     fs.readFileSync(path.join(source, 'skills/yhostack/SKILL.md'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
-  assert.equal(fs.readdirSync(path.join(root, '.claude/skills')).length, 8);
+  assert.equal(fs.readdirSync(path.join(root, '.claude/skills')).length, 10);
   assert.equal(fs.readdirSync(path.join(root, '.claude/agents')).length, 3);
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/tools/yhostack.py'), 'utf8'),
     fs.readFileSync(path.join(source, 'tools/yhostack.py'), 'utf8'));
@@ -240,7 +240,7 @@ test('installs native oh-my-pi skills, command, restricted agents, and a manifes
   const result = run('--platform', 'omp', '--apply');
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.equal(fs.existsSync(path.join(root, '.omp/skills/yhostack/SKILL.md')), true);
-  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture']) {
+  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture', 'skill-discovery', 'check-health']) {
     assert.equal(fs.existsSync(path.join(root, `.omp/skills/yhostack-${skill}/SKILL.md`)), true);
   }
   assert.equal(fs.existsSync(path.join(root, '.omp/commands/yhostack.md')), true);
@@ -283,6 +283,8 @@ test('installed skill and delegate metadata is discoverable with bounded tool pe
     assert.ok(parts[2]?.trim(), destination);
     assert.equal(parts[1].match(/^name: (.+)$/m)?.[1], name, destination);
     assert.match(parts[1], /^description: \S.+$/m, destination);
+    if (name === 'yhostack-prototype') assert.match(parts[2], /Do not use Emoji as icons/);
+    if (name === 'yhostack') assert.match(parts[2], /workflow\.max_concurrency/);
     if (kind === 'agents') {
       const tools = parts[1].match(/^tools: (.+)$/m)?.[1].split(/,\s*/);
       assert.deepEqual(new Set(tools), new Set(allowed[name.slice('yhostack-'.length)]), name);
@@ -322,6 +324,8 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(packedPaths.has('tools/update.test.cjs'), false);
   assert.equal(packedPaths.has('skills/yhostack/SKILL.md'), true);
   assert.equal(packedPaths.has('skills/yhostack/references/readme.md'), true);
+  assert.equal(packedPaths.has('skills/yhostack-check-health/SKILL.md'), true);
+  assert.equal(packedPaths.has('skills/yhostack-skill-discovery/SKILL.md'), true);
   assert.equal(packedPaths.has('commands/yhostack.md'), true);
   assert.equal(packedPaths.has('agents/yhostack-implementer.md'), true);
   assert.equal(packedPaths.has('SKILL.md'), false);
@@ -339,7 +343,7 @@ test('packed npm package installs a working command with all bundled assets', t 
       `""${path.join(prefix, 'yhostack.cmd')}" init --root "${target}" --apply"`], { encoding: 'utf8', windowsVerbatimArguments: true })
     : spawnSync(path.join(prefix, 'bin/yhostack'), ['init', '--root', target, '--apply'], { encoding: 'utf8' });
   assert.equal(command.status, 0, `${command.stdout}\n${command.stderr}`);
-  assert.equal(fs.readdirSync(path.join(target, '.claude/skills')).length, 8);
+  assert.equal(fs.readdirSync(path.join(target, '.claude/skills')).length, 10);
   assert.equal(fs.readdirSync(path.join(target, '.claude/agents')).length, 3);
   assert.equal(fs.readFileSync(path.join(target, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
@@ -380,7 +384,7 @@ test('Pi installs the project package and exposes both the yhostack command and 
   const commands = response.data.commands;
   assert.ok(commands.some(command => command.name === 'yhostack' && command.source === 'extension'), JSON.stringify(commands, null, 2));
   assert.ok(commands.some(command => command.name === 'skill:yhostack' && command.source === 'skill'));
-  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture']) {
+  for (const skill of ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture', 'skill-discovery', 'check-health']) {
     assert.ok(commands.some(command => command.name === `skill:yhostack-${skill}`), `missing skill ${skill}`);
   }
 });
