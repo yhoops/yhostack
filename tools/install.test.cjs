@@ -264,6 +264,44 @@ test('init help describes platform selection and invalid platform does not write
   assert.deepEqual(fs.readdirSync(root), []);
 });
 
+test('installed skill and delegate metadata is discoverable with bounded tool permissions', t => {
+  const { root, run } = fixture(t);
+  const result = run('--platform', 'omp', '--apply');
+  assert.equal(result.status, 0, result.stderr);
+  const allowed = {
+    implementer: ['read', 'write', 'edit', 'bash', 'grep', 'find'],
+    researcher: ['read', 'grep', 'find', 'bash', 'web_search'],
+    reviewer: ['read', 'grep', 'find', 'bash'],
+  };
+  for (const { destination } of getAssets(true, 'omp')) {
+    const match = destination.match(/\/(skills|agents)\/(yhostack(?:-[a-z]+)?)(?:\/SKILL)?\.md$/);
+    if (!match) continue;
+    const [, kind, name] = match;
+    const text = fs.readFileSync(path.join(root, destination), 'utf8').replaceAll('\r\n', '\n');
+    const parts = text.split(/^---$/m);
+    assert.equal(parts[0], '', destination);
+    assert.ok(parts[2]?.trim(), destination);
+    assert.equal(parts[1].match(/^name: (.+)$/m)?.[1], name, destination);
+    assert.match(parts[1], /^description: \S.+$/m, destination);
+    if (kind === 'agents') {
+      const tools = parts[1].match(/^tools: (.+)$/m)?.[1].split(/,\s*/);
+      assert.deepEqual(new Set(tools), new Set(allowed[name.slice('yhostack-'.length)]), name);
+    }
+  }
+});
+
+test('relative Markdown links resolve in the distribution', () => {
+  for (const file of ['README.md', 'README-en.md', 'README-zh.md', 'agents/README.md',
+    ...getAssets(true, 'omp').map(asset => asset.source).filter(file => file.endsWith('.md'))]) {
+    const text = fs.readFileSync(path.join(source, file), 'utf8');
+    for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^(?:https?:|#)/.test(link)) continue;
+      const target = path.resolve(source, path.dirname(file), link.split('#')[0]);
+      assert.ok(fs.existsSync(target), `${file}: ${link}`);
+    }
+  }
+});
+
 test('packed npm package installs a working command with all bundled assets', t => {
   if (!process.env.npm_execpath) {
     t.skip('Run npm test to exercise the npm packaging and command installation path.');
@@ -276,6 +314,7 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(packed.status, 0, packed.stderr);
   const metadata = JSON.parse(packed.stdout)[0];
   const packedPaths = new Set(metadata.files.map(file => file.path));
+  for (const { source: asset } of getAssets(true, 'omp')) assert.ok(packedPaths.has(asset), asset);
   assert.equal(packedPaths.has('README.md'), true);
   assert.equal(packedPaths.has('README-en.md'), true);
   assert.equal(packedPaths.has('tools/assets.cjs'), true);

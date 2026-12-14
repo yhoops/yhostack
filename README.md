@@ -136,25 +136,7 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 ## 工作方式
 
-### 你决定目标，Agent 负责工程
-
-主 Agent 是协调中枢：澄清目标、安排顺序、处理依赖、整合结果，并对最终验收负责。对你说明使用体验和取舍；对实现者明确文件、接口、边界和检查要求，不把技术功课变成用户问卷。
-
-复杂功能优先按“可单独使用、可验证的一项能力”拆分；独立工作才并行，紧耦合改动由同一负责人完成。小改动和探索性原型可以直接实现，不为流程而派代理。
-
-### 先看得见，再做决定
-
-新界面方向不明确时，先使用可用的设计技能，再通过可比较的原型让你选择。已有界面的小调整沿用产品设计，不必重做整套方案。
-
-README 同样兼顾表达和维护：先使用适用专项技能；没有时读取[按需指南](skills/yhostack/references/readme.md)。内容清晰、视觉贴合项目、命令可复制，比默认增加横幅和动图更重要。
-
-### 可以大胆探索，不能凭感觉验收
-
-优化或重构可以提出大胆假设，但不是性能承诺或扩大范围的许可。先明确可观察的行为与必要基线，再用相同条件检查结果；失败就诊断，满足约定后停止，不追求无边界的“更极致”。
-
-### 中断后能继续，结束后不留流水账
-
-大任务只维护一份恢复记录，优先沿用现有 issue 或任务系统；回来时核对实际工作区与验证结果，再从未完成处继续。完成后归档临时记录，把持久约束留在代码、测试或所属文档中，不自动提交或改写你的 Git 状态。
+从第一个未完成的目标继续。小改动由一个负责人直接完成；设计未定时比较原型，风险较高时验证真实操作。跨会话先核对工作区，再沿用原任务记录。
 
 ## 按需能力
 
@@ -204,7 +186,7 @@ yhostack update --scope user --platform omp --dry-run
 yhostack update --scope user --platform omp
 ```
 
-自定义 Agent 根目录时继续传相同的 `--root`。两种 Agent 分别查询和更新，不把用户级安装写回项目目录。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
+自定义 Agent 根目录时继续传相同的 `--root`。各 Agent 分别查询和更新，不把用户级安装写回项目目录。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
 
 本地修改默认保留；只有明确要替换时才加 `--overwrite`，替换前备份到：
 
@@ -229,6 +211,7 @@ python ./yhostack/tools/yhostack.py --root <项目路径> init --apply
 python ./yhostack/tools/yhostack.py --root <项目路径> context src/billing/handler.py
 python ./yhostack/tools/yhostack.py --root <项目路径> task new --slug export-report --title "导出报表"
 python ./yhostack/tools/yhostack.py --root <项目路径> task list
+# 验证后，在 ## Acceptance criteria 下每行填写一项 - [x] 已验证的结果。
 python ./yhostack/tools/yhostack.py --root <项目路径> task archive --slug export-report
 ```
 
@@ -245,6 +228,7 @@ python ./yhostack/tools/yhostack.py --root <项目路径> task archive --slug ex
 
 ```sh
 npm test
+npm run test:workflow  # 安装与工作流检查，需要 Python 3
 ```
 
 从本仓库上一级目录运行 Python 辅助工具测试：

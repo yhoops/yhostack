@@ -136,25 +136,7 @@ Open a new session and invoke yhostack natively: `$yhostack` in Codex, `/yhostac
 
 ## How it works
 
-### You own the outcome; the agent owns the engineering
-
-The lead coordinates goals, sequencing, dependencies, integration, and final acceptance. It explains user-facing trade-offs to you and gives implementers precise files, interfaces, boundaries, and checks. Technical investigation is not a questionnaire for the user.
-
-Substantial features are divided into complete, independently usable and verifiable capabilities. Parallelize independent work only; keep tightly coupled changes with one owner. Small changes and exploratory prototypes can stay with the lead.
-
-### See the options before choosing
-
-For an unsettled interface, use available design skills and compare real prototypes before production implementation. Minor changes to an established interface follow the existing product design instead of triggering a full redesign.
-
-README work balances expression and maintenance too: use an applicable specialist first, or read [the on-demand guide](skills/yhostack/references/readme.md). Clear content, project-native presentation, and copyable commands matter more than adding banners or motion by default.
-
-### Explore boldly; verify empirically
-
-An optimization or refactor can test a bold hypothesis, but that is not a performance promise or permission to expand scope. Define observable behavior and a baseline when needed, then check results under comparable conditions. Diagnose failures; stop when the agreed outcome passes instead of pursuing unbounded perfection.
-
-### Resume reliably; leave no diary behind
-
-A substantial task keeps one recovery record, preferably in the existing issue or task system. On return, check the actual worktree and verification evidence before continuing. Archive temporary records at completion and preserve durable constraints in code, tests, or owned documentation. Do not automatically commit or rewrite the user's Git state.
+Start at the first unmet outcome. Small changes stay with one owner. For uncertain design, compare options; for risky behavior, check the real path. Resume from the existing task record after checking the working tree.
 
 ## On-demand capabilities
 
@@ -231,6 +213,7 @@ python ./yhostack/tools/yhostack.py --root <project-path> init --apply
 python ./yhostack/tools/yhostack.py --root <project-path> context src/billing/handler.py
 python ./yhostack/tools/yhostack.py --root <project-path> task new --slug export-report --title "Export report"
 python ./yhostack/tools/yhostack.py --root <project-path> task list
+# After verification: under ## Acceptance criteria use one - [x] result per line.
 python ./yhostack/tools/yhostack.py --root <project-path> task archive --slug export-report
 ```
 
@@ -247,6 +230,7 @@ From the checkout root, run installer, updater, and packaging tests:
 
 ```sh
 npm test
+npm run test:workflow  # Installation and workflow checks; requires Python 3
 ```
 
 From its parent directory, run the Python helper tests:

@@ -111,19 +111,58 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(create.returncode, 0, create.stderr)
         self.assertEqual(create_again.returncode, 0, create_again.stderr)
         self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
-        self.assertIn("## Work breakdown", first_contents)
-        self.assertIn("Skip for small tasks", first_contents)
         self.assertIn("already exists", create_again.stdout.lower())
 
+        pending = self.run_cli("task", "archive", "--slug", "payment-export")
+        self.assertEqual(pending.returncode, 2)
+        self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
+        completed_contents = first_contents.replace("- [ ]", "- [x] Criterion one\n- [X] Criterion two")
+        completed_contents += "\n## Deferred\n- [ ] Outside this task\n"
+        task_path.write_text(completed_contents, encoding="utf-8")
         archive = self.run_cli("task", "archive", "--slug", "payment-export")
         archived = list((self.root / ".yhostack" / "tasks" / "archive").rglob("payment-export.md"))
         archive_again = self.run_cli("task", "archive", "--slug", "payment-export")
 
         self.assertEqual(archive.returncode, 0, archive.stderr)
         self.assertEqual(len(archived), 1)
+        archived_contents = archived[0].read_text(encoding="utf-8")
+        self.assertIn("status: archived", archived_contents)
+        self.assertEqual(archived_contents.split("\n---\n", 1)[1], completed_contents.split("\n---\n", 1)[1])
+        self.assertNotIn("payment-export", self.run_cli("task", "list").stdout)
         self.assertFalse(task_path.exists())
         self.assertEqual(archive_again.returncode, 0, archive_again.stderr)
         self.assertIn("already archived", archive_again.stdout.lower())
+
+    def test_task_archive_refuses_incomplete_or_unstructured_acceptance_criteria(self):
+        initialized = self.run_cli("init", "--apply")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        tasks = self.root / ".yhostack" / "tasks"
+        task_path = tasks / "sample.md"
+        for section in ("## Goal\n- [x] Elsewhere", "## Acceptance criteria\n",
+                        "## Acceptance criteria\n- plain text", "## Acceptance criteria\n- [x]",
+                        "## Acceptance criteria\n- [x] Done\n- [ ] Pending",
+                        "## Acceptance criteria\n- [x] Done\n* malformed",
+                        "## Acceptance criteria\n- [x] Done\n## Acceptance criteria\n- [ ] Pending"):
+            with self.subTest(section=section):
+                original = ("---\nid: sample\nstatus: active\n---\n" + section + "\n").encode()
+                task_path.write_bytes(original)
+                result = self.run_cli("task", "archive", "--slug", "sample")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Acceptance criteria", result.stderr)
+                self.assertEqual(task_path.read_bytes(), original)
+                self.assertEqual(list((tasks / "archive").iterdir()), [])
+
+    def test_blocked_archive_preserves_active_record(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        tasks = self.root / ".yhostack" / "tasks"
+        source = tasks / "sample.md"
+        original = b"---\nstatus: active\n---\n## Acceptance criteria\n- [x] Done\n"
+        source.write_bytes(original)
+        (tasks / "archive").rmdir()
+        (tasks / "archive").write_bytes(b"occupied")
+        self.assertEqual(self.run_cli("task", "archive", "--slug", "sample").returncode, 2)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual((tasks / "archive").read_bytes(), b"occupied")
 
     def test_task_slug_cannot_escape_configured_task_directory(self):
         initialized = self.run_cli("init", "--apply")

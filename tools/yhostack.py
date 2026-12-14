@@ -285,8 +285,6 @@ updated: {stamp}
 
 ## Goal
 
-<!-- The user-visible outcome. -->
-
 ## Scope
 
 ### Included
@@ -303,23 +301,14 @@ updated: {stamp}
 
 ## Decisions and risks
 
-<!-- Keep only unresolved choices and durable decisions relevant to this task. -->
-
 ## Work breakdown
-
-<!-- For multi-part features only: user-visible slices, owner, true blockers, acceptance checks, and ready work. Skip for small tasks. -->
 
 ## Current progress
 
-<!-- Replace this summary at milestones. Do not append a session diary. -->
-
 ## Verification evidence
-
-<!-- Record commands, observed results, and performance baselines when relevant. -->
 
 ## Next action
 
-<!-- One concrete next step. Clear this when complete. -->
 """.format(slug=slug, title=title.strip(), stamp=stamp)
 
 
@@ -384,6 +373,18 @@ def set_task_status(contents, status):
     return "---\n{}\n---\n{}".format(frontmatter, contents[end + 5 :])
 
 
+def ensure_acceptance_complete(contents):
+    sections = re.split(r"^## Acceptance criteria[ \t]*$", contents, flags=re.MULTILINE)
+    if len(sections) != 2:
+        raise YhostackError("expected one '## Acceptance criteria' section")
+    checklist = re.split(r"^##[ \t]", sections[1], maxsplit=1, flags=re.MULTILINE)[0].strip()
+    if not checklist or any(
+        not re.fullmatch(r"[-*+]\s+\[[xX]\]\s+\S.*", line.strip())
+        for line in checklist.splitlines() if line.strip()
+    ):
+        raise YhostackError("Acceptance criteria: use one '- [x] result' per completed item")
+
+
 def handle_task_archive(args):
     root = args.root.resolve()
     config = load_config(root)
@@ -397,14 +398,20 @@ def handle_task_archive(args):
             return 0
         raise YhostackError("active task not found: {}".format(slug))
 
+    contents = source.read_text(encoding="utf-8")
+    ensure_acceptance_complete(contents)
     year = datetime.now(timezone.utc).strftime("%Y")
     destination = tasks / "archive" / year / (slug + ".md")
     if destination.exists():
         raise YhostackError("archive destination already exists: {}".format(relative_posix(destination, root)))
-    updated = set_task_status(source.read_text(encoding="utf-8"), "archived")
-    atomic_write(source, updated)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(str(source), str(destination))
+    updated = set_task_status(contents, "archived")
+    # Publish the completed copy before removing the only active record.
+    atomic_write(destination, updated)
+    try:
+        source.unlink()
+    except OSError:
+        destination.unlink()
+        raise
     print("Archived task: {}".format(relative_posix(destination, root)))
     return 0
 
@@ -437,7 +444,10 @@ def build_parser():
     listing = task_commands.add_parser("list", help="list active task records")
     listing.set_defaults(handler=handle_task_list)
 
-    archive = task_commands.add_parser("archive", help="move a completed task into a year archive")
+    archive = task_commands.add_parser(
+        "archive", help="move a completed task into a year archive",
+        description="Under '## Acceptance criteria', use one '- [x] result' line per verified item.",
+    )
     archive.add_argument("--slug", required=True)
     archive.set_defaults(handler=handle_task_archive)
 
