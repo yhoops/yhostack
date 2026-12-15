@@ -113,6 +113,23 @@ yhostack update --platform pi --ref main --dry-run
 
 Use `--ref` to select a branch or tag when no stable release exists. Updates preserve local edits by default. `--overwrite` allows replacement. See the reported project-local `.update-backups/` directory for backups. For older projects, upgrade the CLI and project assets, then run `init -u NAME` and select your hosts to add workspaces and register hooks.
 
+## Uninstall
+
+From the project root, preview and then remove the project workflow:
+
+```sh
+yhostack uninstall --dry-run
+yhostack uninstall
+```
+
+Use `--platform pi` to remove one host. Uninstall verifies the install manifest and removes only unmodified yhostack assets and hooks. Local edits are preserved. When Codex and Pi share skills, removing one keeps skills still used by the other. Project tasks, `.yhostack/.developer` and personal workspaces are kept.
+
+After uninstalling the project workflow, remove the global CLI with npm:
+
+```sh
+npm uninstall -g @yhoops/yhostack
+```
+
 <details>
 <summary><strong>Use task records and the context helper</strong></summary>
 

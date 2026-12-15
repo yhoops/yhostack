@@ -32,6 +32,7 @@
     "tools/transaction.cjs",
     "tools/hook-install.cjs",
     "tools/update.cjs",
+    "tools/uninstall.cjs",
     "README-en.md",
     "README-zh.md",
     "agents/README.md",

@@ -113,6 +113,23 @@ yhostack update --platform pi --ref main --dry-run
 
 没有稳定版时用 `--ref` 指定分支或标签。更新默认保留本地修改，`--overwrite` 允许覆盖。替换前备份到项目内的 `.update-backups/`，实际位置见命令输出。旧项目先升级 CLI 和项目资产，再执行 `init -u NAME` 选择平台以补齐工作区和注册 Hook。
 
+## 卸载
+
+从项目根目录先预览，再卸载项目级工作流：
+
+```sh
+yhostack uninstall --dry-run
+yhostack uninstall
+```
+
+如果只移除一个平台，用 `--platform pi` 指定。卸载根据清单校验文件，只删除未修改的 yhostack 资产与 Hook。保留本地修改；Codex 与 Pi 联装时，单独卸载一个平台会保留另一个平台仍使用的共享技能。项目任务、`.yhostack/.developer` 和个人工作区均保留。
+
+移除全局 CLI 需要先在各个项目中运行项目卸载命令，再执行：
+
+```sh
+npm uninstall -g @yhoops/yhostack
+```
+
 <details>
 <summary><strong>使用任务记录与上下文工具</strong></summary>
 

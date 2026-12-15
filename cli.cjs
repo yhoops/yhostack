@@ -6,6 +6,7 @@ const { platforms, resolveRoot } = require('./tools/assets.cjs');
 const { installedPlatforms, installedVersion, checkProject, latestRelease, parseArgs, updateProject } = require('./tools/update.cjs');
 const { runInit } = require('./tools/install.cjs');
 const { Cancelled } = require('./tools/terminal.cjs');
+const { uninstallProject } = require('./tools/uninstall.cjs');
 
 const locale = { lang: null, t: (zh, en) => locale.lang === 'en' ? en : zh };
 const { t } = locale;
@@ -19,12 +20,16 @@ function help(command) {
     console.log(t('--dry-run 仅预览，--no-agents 跳过助手角色。', '--dry-run previews changes. --no-agents skips helper roles.'));
     console.log(t('兼容参数', 'Legacy options') + ' · --platform <claude|omp|codex|pi> [--scope project] [--apply] [--enable-hooks]');
     console.log(t('旧式 --platform 接受逗号分隔列表，需加 --apply 写入。项目默认启用 Hook。', 'Legacy --platform takes a comma-separated list and requires --apply to write. Project hooks are enabled by default.'));
+  } else if (command === 'uninstall') {
+    console.log(usage + 'uninstall [--root DIR] [--platform <claude|codex|omp|pi>] [--dry-run] [--lang zh|en]');
+    console.log(t('默认移除全部项目安装。先用 --dry-run 预览。保留任务、工作区和用户修改。', 'Removes all project installs by default. Preview with --dry-run. Tasks, workspaces and local edits are preserved.'));
+    console.log(t('全局 CLI 使用 npm uninstall -g @yhoops/yhostack 卸载。', 'Remove the global CLI with npm uninstall -g @yhoops/yhostack.'));
   } else if (['version', 'check', 'update'].includes(command)) {
     console.log(usage + command + ' [--root DIR] [--platform <claude|omp|codex|pi>] [--lang zh|en]');
     console.log(t('默认管理项目内全部已安装平台。version 离线查询，check 对比 GitHub 最新稳定版。', 'Defaults to all installed project platforms. version works offline. check compares the latest stable GitHub release.'));
     if (command === 'update') console.log(t('默认升级并备份。--dry-run 预览，--ref 指定分支或标签，--overwrite 覆盖本地修改。', 'Applies upgrades with backups. --dry-run previews, --ref selects a branch or tag, --overwrite replaces local edits.'));
   } else {
-    console.log(usage + '<init|version|check|update> [--lang zh|en]');
+    console.log(usage + '<init|version|check|update|uninstall> [--lang zh|en]');
     console.log(t('在项目目录运行 yhostack init。使用 yhostack <命令> --help 查看详情。', 'Run yhostack init in a project. See yhostack <command> --help for details.'));
   }
 }
@@ -66,10 +71,20 @@ const checkLabels = {
 };
 
 async function maintain(command, args) {
-  if (command !== 'update' && args.some(arg => ['--ref', '--apply', '--overwrite', '--dry-run'].includes(arg))) {
+  if (command !== 'update' && args.some(arg => ['--ref', '--apply', '--overwrite'].includes(arg))) {
     throw new Error(t('此选项仅适用于 update', 'This option requires update'));
   }
   const options = parseArgs(args);
+  if (command === 'uninstall') {
+    const result = uninstallProject({ ...options, dryRun: !options.apply });
+    console.log((result.applied ? t('已卸载', 'Uninstalled') : t('卸载预览', 'Uninstall preview')) + ' · ' + result.platforms.join(', '));
+    for (const file of result.removed) console.log(t('移除', 'Remove') + ' ' + file);
+    for (const file of result.shared) console.log(t('其他已安装平台仍在使用', 'Kept for another installed platform') + ' ' + file);
+    for (const file of result.preserved) console.log(t('保留本地修改', 'Preserve local edit') + ' ' + file);
+    if (!result.applied) console.log(t('预览完成，未写入文件。', 'Preview complete. No files written.'));
+    console.log(t('项目任务、身份和个人工作区均已保留。使用 npm uninstall -g @yhoops/yhostack 移除全局 CLI。', 'Project tasks, identity and personal workspaces were kept. Remove the global CLI with npm uninstall -g @yhoops/yhostack.'));
+    return;
+  }
   if (command === 'update') {
     const result = await updateProject(options);
     console.log((result.applied ? t('已升级', 'Applied') : t('预览', 'Preview')) + ' · ' + result.platform + ' · ' + result.ref + ' @ ' + result.commit);
@@ -106,7 +121,7 @@ async function main(args) {
   if (!command || ['--help', '-h'].includes(command) || args.includes('-h') || args.includes('--help')) return help(command);
   if (command === '--version') return console.log(version);
   if (command === 'init') return runInit(parseInit(args), locale);
-  if (['version', 'check', 'update'].includes(command)) return maintain(command, args);
+  if (['version', 'check', 'update', 'uninstall'].includes(command)) return maintain(command, args);
   throw new Error(t('未知命令', 'Unknown command') + ' · yhostack --help');
 }
 
@@ -125,6 +140,7 @@ function errorText(error) {
     'Invalid GitHub ref': 'GitHub 分支或标签无效', 'Repeated option': '选项重复', 'Unknown update option': '未知选项',
     'No stable GitHub release is published yet. Specify --ref to update from a branch or tag.': 'GitHub 暂无稳定版，请使用 --ref 指定分支或标签。',
     'No yhostack installation manifest found. Run yhostack init first.': '找不到项目安装清单，请先运行 yhostack init。',
+    'No project yhostack installation found.': '当前项目没有 yhostack 安装记录。',
     'Choose either --apply or --dry-run, not both.': '请在 --apply 和 --dry-run 中选择一项。',
     '--platform must be claude, omp, codex, or pi': '--platform 可选 claude、omp、codex 或 pi',
     'fetch failed': '网络请求失败',

@@ -56,10 +56,18 @@ function transaction(root) {
     if (directories.has(relative)) throw new Error('Expected regular file: ' + relative);
     const data = Buffer.from(content);
     if (files.has(relative)) {
-      if (!files.get(relative).data.equals(data)) throw new Error('Conflicting assets: ' + relative);
+      const existing = files.get(relative);
+      if (existing.remove || !existing.data.equals(data)) throw new Error('Conflicting assets: ' + relative);
       return;
     }
     files.set(relative, { data, before, relative, file: path.join(root, relative) });
+  }
+
+  function remove(relative, before = read(relative)) {
+    if (!before) return;
+    directory(path.posix.dirname(relative));
+    if (files.has(relative)) throw new Error('Conflicting assets: ' + relative);
+    files.set(relative, { remove: true, before, relative, file: path.join(root, relative) });
   }
 
   function verify({ relative, before }) {
@@ -71,6 +79,7 @@ function transaction(root) {
 
   function apply() {
     const written = [];
+    const removed = [];
     const created = [];
     const lock = path.join(root, '.yhostack-install.lock');
     fs.mkdirSync(lock);
@@ -84,12 +93,19 @@ function transaction(root) {
       }
       for (const entry of files.values()) {
         const { file, data, before } = entry;
-        if (before?.equals(data)) continue;
         verify(entry);
+        if (entry.remove) {
+          const temporary = file + '.' + crypto.randomUUID() + '.removed';
+          fs.renameSync(file, temporary);
+          removed.push({ entry, temporary });
+          continue;
+        }
+        if (before?.equals(data)) continue;
         entry.mode = before ? fs.statSync(file).mode : undefined;
         safeWrite(file, data, entry.mode, !before);
         written.push(entry);
       }
+      for (const { temporary } of removed) fs.unlinkSync(temporary);
     } catch (error) {
       const failed = [];
       for (const { file, relative, before, mode, data } of written.reverse()) {
@@ -99,6 +115,12 @@ function transaction(root) {
           } else if (before) safeWrite(file, before, mode, false);
           else fs.unlinkSync(file);
         } catch { failed.push(relative); }
+      }
+      for (const { entry, temporary } of removed.reverse()) {
+        try {
+          if (fs.existsSync(temporary) && !fs.existsSync(entry.file)) fs.renameSync(temporary, entry.file);
+          else if (fs.existsSync(temporary)) failed.push(entry.relative);
+        } catch { failed.push(entry.relative); }
       }
       for (const dir of created.reverse()) {
         try { fs.rmdirSync(path.join(root, dir)); }
@@ -110,7 +132,7 @@ function transaction(root) {
       fs.rmdirSync(lock);
     }
   }
-  return { directory, read, stage, apply, files };
+  return { directory, read, stage, remove, apply, files };
 }
 
 module.exports = { transaction, inspectPath };

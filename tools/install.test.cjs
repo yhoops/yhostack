@@ -51,6 +51,15 @@ function isolatedUserRun(root, ...args) {
   });
 }
 
+test('uninstall help describes project cleanup and global CLI removal', t => {
+  const cli = (...args) => spawnSync(process.execPath, [path.join(source, 'cli.cjs'), ...args], { encoding: 'utf8' });
+  const help = cli('uninstall', '--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /yhostack uninstall.*--dry-run/);
+  assert.ok(help.stdout.includes('npm uninstall -g @yhoops/yhostack'));
+  assert.ok(cli('--help').stdout.includes('update|uninstall'));
+});
+
 test('all entry points reject user scope before writing', t => {
   const { root } = fixture(t);
   for (const command of ['init', 'check', 'version', 'update']) {
@@ -398,6 +407,7 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(packedPaths.has('README-en.md'), true);
   assert.equal(packedPaths.has('tools/assets.cjs'), true);
   assert.equal(packedPaths.has('tools/update.cjs'), true);
+  assert.equal(packedPaths.has('tools/uninstall.cjs'), true);
   assert.equal(packedPaths.has('tools/update.test.cjs'), false);
   assert.equal(packedPaths.has('skills/yhostack/SKILL.md'), true);
   assert.equal(packedPaths.has('skills/yhostack/references/readme.md'), true);
@@ -424,6 +434,9 @@ test('packed npm package installs a working command with all bundled assets', t 
   assert.equal(fs.readdirSync(path.join(target, '.claude/agents')).length, 3);
   assert.equal(fs.readFileSync(path.join(target, '.claude/skills/yhostack/references/readme.md'), 'utf8'),
     fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
+  const uninstalled = npm('uninstall', '--global', '--prefix', prefix, '@yhoops/yhostack');
+  assert.equal(uninstalled.status, 0, uninstalled.stderr);
+  assert.equal(fs.existsSync(path.join(prefix, 'node_modules/@yhoops/yhostack')), false);
 });
 
 test('Pi loads the project extension and discovers each shared skill once', t => {
@@ -581,4 +594,90 @@ test('two developers resume independent tasks and share records in a custom dire
   assert.doesNotMatch(context(), /Current task:/);
   assert.equal(fs.readFileSync(path.join(root, '.yhostack/config.json'), 'utf8'), config);
   assert.match(fs.readFileSync(path.join(root, '.yhostack/.gitignore'), 'utf8'), /^\/\.developer$/m);
+});
+
+
+test('uninstall preview and apply remove clean platform assets while preserving task data and local edits', t => {
+  const { root } = fixture(t);
+  const installed = isolatedUserRun(root, 'init', '-u', 'Alice', '--claude', '--codex', '--omp', '--pi');
+  assert.equal(installed.status, 0, installed.stderr);
+  const task = spawnSync('python', [path.join(source, 'tools/yhostack.py'), '--root', root,
+    'task', 'new', '--slug', 'keep-me', '--title', 'Keep my work'], { encoding: 'utf8' });
+  assert.equal(task.status, 0, task.stderr);
+  const identity = path.join(root, '.yhostack/.developer');
+  const current = path.join(root, '.yhostack/workspace/Alice/current-task');
+  fs.writeFileSync(current, 'keep-me\n');
+  const local = path.join(root, '.claude/skills/yhostack/SKILL.md');
+  fs.appendFileSync(local, '\nlocal changes\n');
+  const settings = path.join(root, '.claude/settings.json');
+  const extra = { matcher: 'startup', hooks: [{ type: 'command', command: 'another-tool' }] };
+  const original = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  original.hooks.SessionStart.push(extra);
+  fs.writeFileSync(settings, JSON.stringify(original));
+
+  const preview = isolatedUserRun(root, 'uninstall', '--dry-run');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /保留本地修改/);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('claude'))), true);
+  assert.equal(fs.existsSync(local), true);
+
+  const removed = isolatedUserRun(root, 'uninstall');
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('claude'))), false);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('codex'))), false);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('omp'))), false);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('pi'))), false);
+  assert.equal(fs.existsSync(path.join(root, '.codex/hooks.json')), false);
+  assert.equal(fs.existsSync(path.join(root, '.pi/extensions/yhostack.ts')), false);
+  assert.equal(fs.readFileSync(local, 'utf8').endsWith('local changes\n'), true);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/SKILL.md')), false);
+  assert.equal(fs.existsSync(path.join(root, '.omp/skills/yhostack/SKILL.md')), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settings)).hooks.SessionStart, [extra]);
+  assert.equal(fs.existsSync(path.join(root, '.yhostack/tasks/keep-me.md')), true);
+  assert.equal(fs.readFileSync(identity, 'utf8').trim(), 'Alice');
+  assert.equal(fs.readFileSync(current, 'utf8'), 'keep-me\n');
+  assert.equal(fs.existsSync(path.join(root, 'Codex user')), false);
+});
+
+test('platform uninstall retains skills still owned by the other shared Agent', t => {
+  const { root } = fixture(t);
+  assert.equal(isolatedUserRun(root, 'init', '-u', 'PiDev', '--codex', '--pi').status, 0);
+  const removed = isolatedUserRun(root, 'uninstall', '--platform', 'pi');
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(fs.existsSync(path.join(root, '.pi/.yhostack-install.json')), false);
+  assert.equal(fs.existsSync(path.join(root, '.pi/extensions/yhostack.ts')), false);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/.yhostack-install.json')), true);
+  const codex = isolatedUserRun(root, 'uninstall', '--platform', 'codex');
+  assert.equal(codex.status, 0, codex.stderr);
+  assert.equal(fs.existsSync(path.join(root, '.agents/skills/yhostack/SKILL.md')), false);
+  assert.equal(fs.existsSync(path.join(root, '.yhostack/workspace/PiDev')), true);
+});
+
+test('invalid host settings abort uninstall before touching managed assets', t => {
+  const { root } = fixture(t);
+  assert.equal(isolatedUserRun(root, 'init', '-u', 'dev', '--claude').status, 0);
+  const settings = path.join(root, '.claude/settings.json');
+  fs.writeFileSync(settings, '{');
+  const result = isolatedUserRun(root, 'uninstall');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /宿主配置无效/);
+  assert.equal(fs.existsSync(path.join(root, manifestPathFor('claude'))), true);
+  assert.equal(fs.existsSync(path.join(root, '.claude/skills/yhostack/SKILL.md')), true);
+});
+
+test('uninstall removes staged files transactionally when a later write fails', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yhostack uninstall rollback '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'remove-me'), 'preserve');
+  const queue = require('./transaction.cjs').transaction(root);
+  const before = queue.read('remove-me');
+  queue.remove('remove-me', before);
+  queue.stage('create-me', 'new');
+  const link = fs.linkSync;
+  t.mock.method(fs, 'linkSync', () => { throw new Error('injected write failure'); });
+  assert.throws(() => queue.apply(), /injected write failure/);
+  assert.equal(fs.readFileSync(path.join(root, 'remove-me'), 'utf8'), 'preserve');
+  assert.equal(fs.existsSync(path.join(root, 'create-me')), false);
+  assert.deepEqual(fs.readdirSync(root), ['remove-me']);
 });
