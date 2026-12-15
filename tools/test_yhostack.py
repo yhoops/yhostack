@@ -159,7 +159,9 @@ class YhostackCliTests(unittest.TestCase):
         pending = self.run_cli("task", "archive", "--slug", "payment-export")
         self.assertEqual(pending.returncode, 2)
         self.assertEqual(task_path.read_text(encoding="utf-8"), first_contents)
-        completed_contents = first_contents.replace("- [ ]", "- [x] Criterion one\n- [X] Criterion two")
+        completed_contents = first_contents.replace(
+            "- [ ]", "- [x] Criterion one (observed: 10 rows exported)\n- [X] Criterion two (observed: reopened CSV has 10 rows)"
+        )
         completed_contents += "\n## Deferred\n- [ ] Outside this task\n"
         task_path.write_text(completed_contents, encoding="utf-8")
         archive = self.run_cli("task", "archive", "--slug", "payment-export")
@@ -206,6 +208,22 @@ class YhostackCliTests(unittest.TestCase):
         self.assertIn("invalid header", result.stderr)
         self.assertEqual(log_path.read_text(encoding="utf-8"), original)
 
+    def test_task_log_cannot_forge_command_check_results(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
+        log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
+        original = log_path.read_text(encoding="utf-8")
+
+        result = self.run_cli(
+            "task", "log", "--slug", "sample", "--phase", "check",
+            "--decision", "export", "--why", "manual result", "--evidence", "claimed",
+            "--result", "passed",
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("reserved", result.stderr)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), original)
+
     def test_task_new_refuses_orphaned_decision_log(self):
         self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
         log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
@@ -223,7 +241,7 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
         tasks = self.root / ".yhostack" / "tasks"
         task_path = tasks / "sample.md"
-        task_contents = task_path.read_text(encoding="utf-8").replace("- [ ]", "- [x] Verified")
+        task_contents = task_path.read_text(encoding="utf-8").replace("- [ ]", "- [x] Verified (observed: result saved)")
         task_path.write_text(task_contents, encoding="utf-8")
         log_path = tasks / "sample.decisions.tsv"
         log_contents = log_path.read_text(encoding="utf-8") + "2026-12-14T00:00:00Z\tstart\tkept\tbecause\tfixture.md\topen\n"
@@ -268,8 +286,10 @@ class YhostackCliTests(unittest.TestCase):
         task_path = tasks / "sample.md"
         for section in ("## Goal\n- [x] Elsewhere", "## Acceptance criteria\n",
                         "## Acceptance criteria\n- plain text", "## Acceptance criteria\n- [x]",
-                        "## Acceptance criteria\n- [x] Done\n- [ ] Pending",
-                        "## Acceptance criteria\n- [x] Done\n* malformed",
+                        "## Acceptance criteria\n- [x] No evidence",
+                        "## Acceptance criteria\n- [x] Escapes (evidence: ../outside.txt)",
+                        "## Acceptance criteria\n- [x] Done (evidence: ok.txt)\n- [ ] Pending",
+                        "## Acceptance criteria\n- [x] Done (evidence: ok.txt)\n* malformed",
                         "## Acceptance criteria\n- [x] Done\n## Acceptance criteria\n- [ ] Pending"):
             with self.subTest(section=section):
                 original = ("---\nid: sample\nstatus: active\n---\n" + section + "\n").encode()
@@ -280,11 +300,75 @@ class YhostackCliTests(unittest.TestCase):
                 self.assertEqual(task_path.read_bytes(), original)
                 self.assertEqual(list((tasks / "archive").iterdir()), [])
 
+    def test_task_archive_requires_observed_or_passing_check(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        task_path = self.root / ".yhostack" / "tasks" / "sample.md"
+        for proof in ('evidence: missing.txt', 'observed: ', 'check: export'):
+            with self.subTest(proof=proof):
+                contents = '---\nstatus: active\n---\n## Acceptance criteria\n- [x] Export all ({})\n'.format(proof)
+                task_path.write_text(contents, encoding='utf-8')
+                blocked = self.run_cli('task', 'archive', '--slug', 'sample')
+                self.assertEqual(blocked.returncode, 2, blocked.stdout)
+                self.assertEqual(task_path.read_text(encoding='utf-8'), contents)
+
+        observed = '---\nstatus: active\n---\n## Acceptance criteria\n- [x] Export all (observed: reopened CSV has 10 rows)\n'
+        task_path.write_text(observed, encoding='utf-8')
+        accepted = self.run_cli('task', 'archive', '--slug', 'sample')
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+
+    def test_checks_bind_archive_to_latest_run_in_this_task(self):
+        self.assertEqual(self.run_cli('init', '--apply').returncode, 0)
+        for slug in ('sample', 'other'):
+            self.assertEqual(self.run_cli('task', 'new', '--slug', slug, '--title', 'Export').returncode, 0)
+            task_path = self.root / '.yhostack' / 'tasks' / (slug + '.md')
+            contents = task_path.read_text(encoding='utf-8').replace('- [ ]', '- [x] Export all (check: export)')
+            task_path.write_text(contents, encoding='utf-8')
+        for code in (0, 3, 0):
+            job = json.dumps({'name': 'export', 'command': [sys.executable, '-c', 'raise SystemExit({})'.format(code)]})
+            result = self.run_cli('checks', '--task', 'sample', '--job', job)
+            self.assertEqual(result.returncode, int(code != 0), result.stderr)
+            self.assertEqual(self.run_cli('task', 'archive', '--slug', 'other').returncode, 2)
+            if code:
+                blocked = self.run_cli('task', 'archive', '--slug', 'sample')
+                self.assertEqual(blocked.returncode, 2)
+                self.assertIn('export', blocked.stderr)
+        archived = self.run_cli('task', 'archive', '--slug', 'sample')
+        self.assertEqual(archived.returncode, 0, archived.stderr)
+        log = next((self.root / '.yhostack/tasks/archive').rglob('sample.decisions.tsv'))
+        log_contents = log.read_text(encoding='utf-8')
+        self.assertIn('\tcheck\texport\t', log_contents)
+        self.assertIn('\tpassed\n', log_contents)
+
+    def test_checks_runs_independent_jobs_with_project_cwd_and_reports_failure(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        passed = self.run_cli(
+            "checks", "--job", json.dumps({"name": "first", "command": [sys.executable, "-c", "print('proof')"]}),
+            "--job", json.dumps({"name": "second", "command": [sys.executable, "-c", "raise SystemExit(3)"]}),
+        )
+        self.assertEqual(passed.returncode, 1)
+        self.assertIn("Running 2 local checks with max concurrency 2", passed.stdout)
+        self.assertIn("first: passed", passed.stdout)
+        self.assertIn("proof", passed.stdout)
+        self.assertIn("second: failed (3)", passed.stdout)
+
+    def test_checks_rejects_invalid_commands_and_paths(self):
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "sample", "--title", "Sample task").returncode, 0)
+        log_path = self.root / ".yhostack" / "tasks" / "sample.decisions.tsv"
+        original_log = log_path.read_text(encoding="utf-8")
+        invalid_command = self.run_cli("checks", "--task", "sample", "--job", '{"name":"unsafe","command":"npm test"}')
+        self.assertEqual(invalid_command.returncode, 2)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), original_log)
+        invalid_cwd = self.run_cli("checks", "--task", "sample", "--job", json.dumps({"name": "escape", "command": [sys.executable, "-V"], "cwd": "../"}))
+        self.assertEqual(invalid_cwd.returncode, 2)
+        self.assertIn("stay inside the project", invalid_cwd.stderr)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), original_log)
+
     def test_blocked_archive_preserves_active_record(self):
         self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
         tasks = self.root / ".yhostack" / "tasks"
         source = tasks / "sample.md"
-        original = b"---\nstatus: active\n---\n## Acceptance criteria\n- [x] Done\n"
+        original = b"---\nstatus: active\n---\n## Acceptance criteria\n- [x] Done (observed: 10 rows exported)\n"
         source.write_bytes(original)
         (tasks / "archive").rmdir()
         (tasks / "archive").write_bytes(b"occupied")

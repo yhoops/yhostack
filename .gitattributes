@@ -1,0 +1,12 @@
+skills/yhostack/references/.upstream/** -text
+skills/grilling/** -text
+skills/to-spec/** -text
+skills/to-tickets/** -text
+skills/improve-codebase-architecture/** -text
+skills/reframe/** -text
+skills/sharpen/** -text
+skills/create-verification-skill/** -text
+skills/tdd/** -text
+skills/correct/** -text
+skills/no-prose/** -text
+skills/poteto-mode/playbooks/eval.md -text

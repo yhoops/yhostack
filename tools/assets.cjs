@@ -2,12 +2,16 @@
 
 const os = require('node:os');
 const path = require('node:path');
+const snapshots = require('../skills/yhostack/references/.upstream/sources.json');
 
 const skills = [
   'discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture',
   'skill-discovery', 'check-health',
 ];
 const roles = ['implementer', 'researcher', 'reviewer'];
+
+const references = ['readme.md', 'routes.md', '.upstream/sources.json'];
+const upstreamFiles = Object.values(snapshots).flatMap(snapshot => Object.keys(snapshot.files));
 
 function resolveRoot(platform, scope = 'project', rootArg) {
   if (!['claude', 'omp', 'codex'].includes(platform)) throw new Error(`Unsupported platform: ${platform}`);
@@ -27,50 +31,18 @@ function resolveRoot(platform, scope = 'project', rootArg) {
 
 function getAssets(includeAgents = true, platform = 'claude', scope = 'project') {
   if (!['project', 'user'].includes(scope)) throw new Error(`Unsupported scope: ${scope}`);
-  if (platform === 'codex') {
-    const prefix = scope === 'project' ? '.agents/' : '';
-    return [
-      { source: 'skills/yhostack/SKILL.md', destination: `${prefix}skills/yhostack/SKILL.md` },
-      { source: 'skills/yhostack/references/readme.md', destination: `${prefix}skills/yhostack/references/readme.md` },
-      { source: 'tools/yhostack.py', destination: `${prefix}skills/yhostack/tools/yhostack.py` },
-      ...skills.map(name => ({
-        source: `skills/yhostack-${name}/SKILL.md`,
-        destination: `${prefix}skills/yhostack-${name}/SKILL.md`,
-      })),
-    ];
-  }
-  const prefix = scope === 'project' ? '.claude/' : '';
-  if (platform === 'omp') {
-    const agentRoot = scope === 'project' ? '.omp/' : '';
-    return [
-      { source: 'skills/yhostack/SKILL.md', destination: `${agentRoot}skills/yhostack/SKILL.md` },
-      { source: 'skills/yhostack/references/readme.md', destination: `${agentRoot}skills/yhostack/references/readme.md` },
-      ...skills.map(name => ({
-        source: `skills/yhostack-${name}/SKILL.md`,
-        destination: `${agentRoot}skills/yhostack-${name}/SKILL.md`,
-      })),
-      { source: 'commands/yhostack.md', destination: `${agentRoot}commands/yhostack.md` },
-      { source: 'tools/yhostack.py', destination: `${agentRoot}yhostack/tools/yhostack.py` },
-      ...(includeAgents ? roles.map(name => ({
-        source: `agents/yhostack-${name}.md`,
-        destination: `${agentRoot}agents/yhostack-${name}.md`,
-      })) : []),
-    ];
-  }
-  if (platform !== 'claude') throw new Error(`Unsupported platform: ${platform}`);
-
+  if (!['claude', 'omp', 'codex'].includes(platform)) throw new Error(`Unsupported platform: ${platform}`);
+  const prefix = scope === 'user' ? '' : platform === 'codex' ? '.agents/' : `.${platform}/`;
+  const asset = source => ({ source, destination: `${prefix}${source}` });
+  const helper = platform === 'omp' ? 'yhostack' : 'skills/yhostack';
   return [
-    { source: 'skills/yhostack/SKILL.md', destination: `${prefix}skills/yhostack/SKILL.md` },
-    { source: 'skills/yhostack/references/readme.md', destination: `${prefix}skills/yhostack/references/readme.md` },
-    { source: 'tools/yhostack.py', destination: `${prefix}skills/yhostack/tools/yhostack.py` },
-    ...skills.map(name => ({
-      source: `skills/yhostack-${name}/SKILL.md`,
-      destination: `${prefix}skills/yhostack-${name}/SKILL.md`,
-    })),
-    ...(includeAgents ? roles.map(name => ({
-      source: `agents/yhostack-${name}.md`,
-      destination: `${prefix}agents/yhostack-${name}.md`,
-    })) : []),
+    asset('skills/yhostack/SKILL.md'),
+    ...references.map(file => asset(`skills/yhostack/references/${file}`)),
+    ...upstreamFiles.map(file => asset(`skills/${file}`)),
+    ...skills.map(name => asset(`skills/yhostack-${name}/SKILL.md`)),
+    ...(platform === 'omp' ? [asset('commands/yhostack.md')] : []),
+    { source: 'tools/yhostack.py', destination: `${prefix}${helper}/tools/yhostack.py` },
+    ...(includeAgents && platform !== 'codex' ? roles.map(name => asset(`agents/yhostack-${name}.md`)) : []),
   ];
 }
 

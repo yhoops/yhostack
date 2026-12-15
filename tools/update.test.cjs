@@ -279,6 +279,44 @@ test('legacy installs treat untracked differences as conflicts and do not add op
   assert.equal(fs.readFileSync(destination(root, edited.destination), 'utf8'), 'legacy local file');
 });
 
+test('current updater fills skills and route resources into a v0.1.3 installation', async t => {
+  const root = fixture(t);
+  const oldSkills = ['discover', 'prototype', 'verify', 'init', 'task', 'knowledge', 'architecture', 'skill-discovery', 'check-health'];
+  const legacyAssets = [
+    { source: 'skills/yhostack/SKILL.md', destination: '.claude/skills/yhostack/SKILL.md' },
+    { source: 'skills/yhostack/references/readme.md', destination: '.claude/skills/yhostack/references/readme.md' },
+    { source: 'tools/yhostack.py', destination: '.claude/skills/yhostack/tools/yhostack.py' },
+    ...oldSkills.map(name => ({ source: `skills/yhostack-${name}/SKILL.md`, destination: `.claude/skills/yhostack-${name}/SKILL.md` })),
+    ...['implementer', 'researcher', 'reviewer'].map(name => ({ source: `agents/yhostack-${name}.md`, destination: `.claude/agents/yhostack-${name}.md` })),
+  ];
+  const files = {};
+  for (const asset of legacyAssets) {
+    const content = fs.readFileSync(path.join(source, asset.source));
+    fs.mkdirSync(path.dirname(destination(root, asset.destination)), { recursive: true });
+    fs.writeFileSync(destination(root, asset.destination), content);
+    files[asset.destination] = sha256(content);
+  }
+  fs.writeFileSync(destination(root, MANIFEST_PATH), `${JSON.stringify({
+    version: 1,
+    repository: 'yhoops/yhostack',
+    ref: 'v0.1.3',
+    commit: 'old-commit',
+    files,
+  }, null, 2)}\n`);
+  const currentAssets = getAssets(true);
+  const remote = createRemoteFetch(currentAssets);
+
+  const result = await update(root, remote, { apply: true });
+
+  assert.equal(result.applied, true);
+  for (const asset of getAssets(false)) {
+    assert.deepEqual(fs.readFileSync(destination(root, asset.destination)), remote.remote.get(asset.source), asset.destination);
+  }
+  assert.equal(fs.existsSync(destination(root, '.claude/skills/grilling/SKILL.md')), true);
+  assert.equal(fs.existsSync(destination(root, '.claude/skills/tdd/SKILL.md')), true);
+  assert.equal(fs.existsSync(destination(root, '.claude/skills/yhostack/references/routes.md')), true);
+});
+
 test('oh-my-pi update targets native project paths, preserves local edits, and backs up explicit overwrites', async t => {
   const root = fixture(t);
   const assets = getAssets(true, 'omp');

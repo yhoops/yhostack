@@ -1,6 +1,6 @@
 {
   "name": "@yhoops/yhostack",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "keywords": ["pi-package"],
   "description": "Outcome-first engineering skills for Claude Code, Codex, oh-my-pi, Pi, and Magpie",
@@ -16,7 +16,11 @@
     "extensions/yhostack.ts",
     "cli.cjs",
     "skills/*/SKILL.md",
-    "skills/yhostack/references/*.md",
+    "skills/*/agents/openai.yaml",
+    "skills/yhostack/references/",
+    "skills/create-verification-skill/references/",
+    "skills/improve-codebase-architecture/HTML-REPORT.md",
+    "skills/poteto-mode/playbooks/eval.md",
     "agents/yhostack-*.md",
     "commands/yhostack.md",
     "tools/yhostack.py",
@@ -29,6 +33,6 @@
   ],
   "scripts": {
     "test": "node --test tools/install.test.cjs tools/update.test.cjs",
-    "test:workflow": "node --test tools/install.test.cjs && python -I -B -m unittest discover -s tools -p test_yhostack.py"
+    "test:workflow": "npm test && python -I -B -m unittest discover -s tools -p test_yhostack.py"
   }
 }

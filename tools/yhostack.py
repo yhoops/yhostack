@@ -6,8 +6,10 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -127,7 +129,7 @@ def handle_init(args):
         state = "existing configuration will be preserved" if config.exists() else "preview only; no files changed"
         print("yhostack init: {}".format(state))
         print("Apply will create only .yhostack/config.json and the active/archive task directories.")
-        print("Default workflow.max_concurrency: {} (change with `config set --max-concurrency N`).".format(DEFAULT_MAX_CONCURRENCY))
+        print("Local workflow checks use at most {} concurrent processes (configurable from 1 to {}).".format(DEFAULT_MAX_CONCURRENCY, MAX_CONCURRENCY))
         print("It will not create or overwrite AGENTS.md, CLAUDE.md, skills, or package specs.")
         return 0
 
@@ -143,7 +145,7 @@ def handle_init(args):
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "archive").mkdir(parents=True, exist_ok=True)
     print("Ready: {} and {}/archive".format(relative_posix(tasks, root), relative_posix(tasks, root)))
-    print("Workflow max concurrency: {}".format(loaded.get("workflow", {}).get("max_concurrency", DEFAULT_MAX_CONCURRENCY)))
+    print("Local workflow check concurrency: {}".format(loaded.get("workflow", {}).get("max_concurrency", DEFAULT_MAX_CONCURRENCY)))
     return 0
 
 
@@ -294,6 +296,99 @@ def handle_config_set(args):
     atomic_write(config_path(root), json.dumps(config, indent=2, ensure_ascii=False) + "\n")
     print("Set workflow.max_concurrency = {}".format(args.max_concurrency))
     return 0
+
+
+def run_check(root, job):
+    name, command, relative_cwd = job
+    cwd = safe_project_path(root, relative_cwd, "check cwd") if relative_cwd else root
+    if not cwd.is_dir():
+        raise YhostackError("check cwd is not a directory: {}".format(relative_cwd))
+    try:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1800,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return name, 1, "", str(error)
+    return name, result.returncode, result.stdout, result.stderr
+
+
+def active_task_for_checks(root, config, slug):
+    tasks = task_directory(root, config)
+    task_slug(slug)
+    source = tasks / (slug + ".md")
+    if source.is_symlink():
+        raise YhostackError("refusing linked task record: {}".format(relative_posix(source, root)))
+    if not source.is_file():
+        raise YhostackError("active task not found: {}".format(slug))
+    log = decision_log_path(tasks, slug)
+    if log.is_symlink() or (log.exists() and not log.is_file()):
+        raise YhostackError("decision log is not a file: {}".format(relative_posix(log, root)))
+    ensure_decision_log(log)
+    return log
+
+
+def handle_checks(args):
+    root = args.root.resolve()
+    if not root.is_dir():
+        raise YhostackError("project root is not a directory: {}".format(root))
+    config = load_config(root)
+    jobs = []
+    for value in args.job:
+        try:
+            item = json.loads(value)
+        except json.JSONDecodeError as error:
+            raise YhostackError("--job must be JSON: {}".format(error))
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", item["name"]):
+            raise YhostackError("each --job needs a simple name")
+        command = item.get("command")
+        if not isinstance(command, list) or not command or not all(isinstance(part, str) and part for part in command):
+            raise YhostackError("each --job command must be a non-empty string array")
+        if any(existing[0] == item["name"] for existing in jobs):
+            raise YhostackError("check names must be unique")
+        relative_cwd = item.get("cwd", ".")
+        if not isinstance(relative_cwd, str):
+            raise YhostackError("check cwd must be a project-relative path")
+        cwd = safe_project_path(root, relative_cwd, "check cwd")
+        if not cwd.is_dir():
+            raise YhostackError("check cwd is not a directory: {}".format(relative_cwd))
+        jobs.append((item["name"], command, relative_cwd))
+    if not jobs:
+        raise YhostackError("provide at least one --job")
+    task_log = active_task_for_checks(root, config, args.task) if args.task else None
+    concurrency = config.get("workflow", {}).get("max_concurrency", DEFAULT_MAX_CONCURRENCY)
+    print("Running {} local checks with max concurrency {}".format(len(jobs), min(concurrency, len(jobs))))
+    with ThreadPoolExecutor(max_workers=min(concurrency, len(jobs))) as executor:
+        results = list(executor.map(lambda job: run_check(root, job), jobs))
+    failed = False
+    for name, code, stdout, stderr in results:
+        outcome = "passed" if code == 0 else "failed ({})".format(code)
+        print("{}: {}".format(name, outcome))
+        if stdout:
+            print(stdout.rstrip())
+        if stderr:
+            print(stderr.rstrip(), file=sys.stderr)
+        if task_log:
+            job = next(item for item in jobs if item[0] == name)
+            command = json.dumps(job[1], ensure_ascii=False, separators=(",", ":"))
+            append_decision_log(
+                task_log,
+                "check",
+                name,
+                "command {}".format(command),
+                "cwd {}".format(job[2]),
+                outcome,
+            )
+        failed |= code != 0
+    if task_log:
+        print("Recorded check results in task: {}".format(args.task))
+    return 1 if failed else 0
 
 
 def task_directory(root, config):
@@ -450,6 +545,8 @@ def handle_task_list(args):
 
 def handle_task_log(args):
     root = args.root.resolve()
+    if args.phase == "check":
+        raise YhostackError("phase `check` is reserved for the checks command")
     config = load_config(root)
     tasks = task_directory(root, config)
     slug = task_slug(args.slug)
@@ -482,16 +579,46 @@ def set_task_status(contents, status):
     return "---\n{}\n---\n{}".format(frontmatter, contents[end + 5 :])
 
 
-def ensure_acceptance_complete(contents):
+def acceptance_criteria(contents):
     sections = re.split(r"^## Acceptance criteria[ \t]*$", contents, flags=re.MULTILINE)
     if len(sections) != 2:
         raise YhostackError("expected one '## Acceptance criteria' section")
     checklist = re.split(r"^##[ \t]", sections[1], maxsplit=1, flags=re.MULTILINE)[0].strip()
-    if not checklist or any(
-        not re.fullmatch(r"[-*+]\s+\[[xX]\]\s+\S.*", line.strip())
-        for line in checklist.splitlines() if line.strip()
-    ):
-        raise YhostackError("Acceptance criteria: use one '- [x] result' per completed item")
+    if not checklist:
+        raise YhostackError("Acceptance criteria: add one verified result")
+    criteria = []
+    for line in checklist.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"[-*+]\s+\[[xX]\]\s+(.+?)\s+\((observed|check):\s*(.*?)\)\s*", line.strip(), re.IGNORECASE)
+        if not match:
+            raise YhostackError("Acceptance criteria: use '- [x] result (observed: what you confirmed)' or '- [x] result (check: job-name)'")
+        label = match.group(1).strip()
+        kind = match.group(2).lower()
+        pointer = match.group(3).strip()
+        if not label or not pointer:
+            raise YhostackError("Acceptance criteria: result and observed/check value cannot be empty")
+        criteria.append({"label": label, "kind": kind, "value": pointer})
+    return criteria
+
+
+def latest_check_results(contents):
+    lines = contents.splitlines()
+    if not lines or lines[0] != DECISION_LOG_HEADER.rstrip("\n"):
+        raise YhostackError("decision log has an invalid header")
+    latest = {}
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) != 6:
+            raise YhostackError("decision log has a malformed row")
+        _, phase, decision, _, _, result = fields
+        if phase == "check":
+            latest[decision] = result
+    return latest
+
+
+def ensure_acceptance_complete(contents):
+    return acceptance_criteria(contents)
 
 
 def handle_task_archive(args):
@@ -510,13 +637,28 @@ def handle_task_archive(args):
         raise YhostackError("active task not found: {}".format(slug))
 
     contents = source.read_text(encoding="utf-8")
-    ensure_acceptance_complete(contents)
+    criteria = ensure_acceptance_complete(contents)
     log_source = decision_log_path(tasks, slug)
     if log_source.is_symlink() or (log_source.exists() and not log_source.is_file()):
         raise YhostackError("decision log is not a file: {}".format(relative_posix(log_source, root)))
     if log_source.exists():
         ensure_decision_log(log_source)
     log_contents = log_source.read_text(encoding="utf-8") if log_source.is_file() else None
+    if any(item["kind"] == "check" for item in criteria):
+        if log_contents is None:
+            raise YhostackError("Acceptance criteria check requires a recorded run; use checks --task {}".format(slug))
+        latest = latest_check_results(log_contents)
+        for item in criteria:
+            if item["kind"] != "check":
+                continue
+            result = latest.get(item["value"])
+            if result != "passed":
+                detail = "never run" if result is None else "latest result: {}".format(result)
+                raise YhostackError(
+                    "Acceptance criteria check `{}` is not passing ({}); run checks --task {}".format(
+                        item["value"], detail, slug
+                    )
+                )
     year = datetime.now(timezone.utc).strftime("%Y")
     destination = tasks / "archive" / year / (slug + ".md")
     log_destination = tasks / "archive" / year / (slug + DECISION_LOG_SUFFIX)
@@ -576,6 +718,11 @@ def build_parser():
     config_set = config_commands.add_parser("set", help="change project workflow configuration")
     config_set.add_argument("--max-concurrency", type=int, required=True)
     config_set.set_defaults(handler=handle_config_set)
+
+    checks = commands.add_parser("checks", help="run independent project-local checks within the configured concurrency cap")
+    checks.add_argument("--task", help="record the latest results in this active task and bind check criteria to it")
+    checks.add_argument("--job", action="append", default=[], metavar="JSON", help='repeat with {"name":"unit","command":["npm","test"],"cwd":"."}')
+    checks.set_defaults(handler=handle_checks)
 
     task = commands.add_parser("task", help="manage one living record per substantial task")
     task_commands = task.add_subparsers(dest="task_command", required=True)

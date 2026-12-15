@@ -107,10 +107,10 @@ Magpie is a skill manager, not a separate Agent platform. The safest user-level 
 
 ```sh
 yhostack init --scope user --platform codex --apply
-magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture yhostack-skill-discovery yhostack-check-health
+magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture yhostack-skill-discovery yhostack-check-health grilling to-spec to-tickets improve-codebase-architecture reframe sharpen create-verification-skill tdd correct no-prose
 ```
 
-You can also add `skills/yhostack/` and each `skills/yhostack-*/` folder in Magpie **Library → Skills**, then select Codex. For a project, import the skills into Magpie first, then use `magpie library project add <project>` and `magpie library project skill add <project> yhostack yhostack-discover ... agents=codex`. Do not let Magpie and `yhostack init` manage the same directories at once. See [Magpie Library docs](https://usemagpie.ai/docs/library) and [Codex Skills docs](https://developers.openai.com/codex/build-skills).
+Use `yhostack init` to install the complete bundle. If syncing individual skills with Magpie, select all 20 directories above and preserve `skills/poteto-mode/playbooks/eval.md` for `no-prose`. Avoid having Magpie and the installer update the same directories concurrently. See [Magpie Library docs](https://usemagpie.ai/docs/library) and [Codex Skills docs](https://developers.openai.com/codex/build-skills).
 
 #### Pi
 
@@ -132,11 +132,13 @@ pi install git:github.com/yhoops/yhostack@main --local --approve
 
 Open a new session and invoke yhostack natively: `$yhostack` in Codex, `/yhostack` where the host exposes slash commands. You do not need to memorize specialist skill names.
 
-**Installation boundaries:** Project and user installs do not change settings, root guidance, or task data. All targets receive the coordinator, nine focused skills, and the helper. Claude Code and OMP additionally receive three optional roles; Codex uses its native subagents. `--no-agents` skips the role files. Identical files are kept; differing files, invalid manifests, or linked paths stop installation. Selecting multiple Agents checks every target before writing any of them. Use the update command for upgrades. Disk or permission failures may still leave partial files; do not modify the destination concurrently.
+**One installation includes 20 skills** with the coordinator, nine yhostack specialists and ten standalone upstream skills. All targets receive the supporting resources, licenses, source manifest and helper. Claude Code and OMP also receive three optional roles unless you pass `--no-agents`.
+
+Project and user installs preserve settings, root guidance, task data and identical files. Differing files such as an existing `tdd/SKILL.md`, invalid manifests and linked paths stop installation. All selected targets are checked before writing. Use the update command for upgrades. Disk or permission failures may leave partial files. Avoid concurrent changes to the destination.
 
 ## How it works
 
-Start at the first unmet outcome. Small changes stay with one owner. For uncertain design, compare options; for risky behavior, check the real path. Resume from the existing task record after checking the working tree.
+Start at the first unmet outcome. Default to the smallest usable vertical slice, then iterate from feedback. Small changes go straight to implementation; discovery, specs, tickets, architecture reviews, and TDD are optional tools, not mandatory gates. Prefer usable progress and accept proportionate technical debt; protect user decisions, private data, destructive operations, and real security boundaries. Resume from the existing task record after checking the working tree.
 
 ## On-demand capabilities
 
@@ -153,9 +155,14 @@ Start at the first unmet outcome. Small changes stay with one owner. For uncerta
 | A codebase getting hard to change | [architecture](skills/yhostack-architecture/SKILL.md) · Evidence-backed improvements |
 | Feature planning needs an external specialist | [skill-discovery](skills/yhostack-skill-discovery/SKILL.md) · Check overlap, research, recommend and install only to the project after confirmation |
 
+Ten upstream skills sit beside `yhostack` under `skills/`. Let `$yhostack` select one using the [route table](skills/yhostack/references/routes.md), or invoke `$grilling`, `$to-tickets` or `$tdd` directly in Codex. Upstream invocation policies are preserved.
+
+- Matt Pocock provides `grilling`, `to-spec`, `to-tickets` and `improve-codebase-architecture`.
+- pstack provides `reframe`, `sharpen`, `create-verification-skill`, `tdd`, `correct` and `no-prose`. The coordinator accepts `create-verification` as shorthand. Use `$create-verification-skill` for direct invocation.
+
 `yhostack-check-health` is not a `/yhostack` task route. Invoke it directly only to audit or trim yhostack's own guidance (for example, redundant `SKILL.md` content); it does not check a target project's health.
 
-For a new project, the agent must explain current mainstream stack options in plain language, link recent evidence, and ask whether first-screen time, interaction latency, throughput, or cost matters most before choosing.
+Only when a new project's stack is unresolved and the choice materially changes the outcome should the agent compare current mainstream options with sources and ask about preferences that affect the decision. Do not reopen a settled choice.
 
 Before specialized work, inspect available project and harness skills. Load only applicable skills and tell the user their names and purpose. If none fits, investigate directly; do not install or pile on unrelated skills. The coordinator routes, and details load on demand rather than loading every skill in full.
 
@@ -177,7 +184,7 @@ yhostack check --root "C:/projects/my-app"
 
 Omit `--root` to use the current directory. Claude Code, OMP, and Codex installs are detected automatically; if multiple exist, select one with `--platform claude`, `--platform omp`, or `--platform codex`. `version` is offline. `check` queries the latest published GitHub Release (`vMAJOR.MINOR.PATCH`) and never reports “up to date” when no release exists or the network check fails. Pi packages do not use the Claude/OMP install manifest; inspect and update those through Pi's package management (`pi update`).
 
-`update` applies the latest stable release to the target project's skills, commands, and helper files; it does not update the globally installed CLI. Upgrade the CLI through its original installation channel. Stable versions use `vMAJOR.MINOR.PATCH` tags with matching GitHub Releases. Preview first with `--dry-run`:
+`update` applies the latest stable release to the target project's skills, commands, and helper files; it does not update the globally installed CLI. Upgrade the CLI independently through its original installation channel. An updater only knows the assets bundled with its own version; an old CLI cannot install skills added in the future. The current CLI fills missing assets in older installations from its current manifest. Stable versions use `vMAJOR.MINOR.PATCH` tags with matching GitHub Releases. Preview first with `--dry-run`:
 
 ```sh
 yhostack update --root "C:/projects/my-app" --dry-run
@@ -218,7 +225,7 @@ python ./yhostack/tools/yhostack.py --root <project-path> config show
 python ./yhostack/tools/yhostack.py --root <project-path> config set --max-concurrency 6
 ```
 
-The coordinator uses this limit for independent research, comparisons, and read-only checks. Shared writes remain serialized.
+The agent can batch independent local checks with `python ./yhostack/tools/yhostack.py --root <project-path> checks --job '{"name":"unit","command":["npm","test"]}'`. Repeat `--job` for more checks. Add `--task <slug>` to record each result in that task's decision log so `check:` acceptance criteria can use the latest result. The helper enforces the configured cap and reports each process result. Commands use argument arrays without a shell, run inside the project, and time out after 30 minutes. This cap applies only to that local check batch, not host subagent scheduling. The active Agent host controls subagent concurrency; the coordinator serializes coupled writes.
 
 
 ```sh
@@ -228,11 +235,13 @@ python ./yhostack/tools/yhostack.py --root <project-path> context src/billing/ha
 python ./yhostack/tools/yhostack.py --root <project-path> task new --slug export-report --title "Export report"
 python ./yhostack/tools/yhostack.py --root <project-path> task log --slug export-report --phase plan --decision "Keep task state and add a decision trail" --why "Resume across sessions without repeating decisions" --evidence docs/product-brief.md --result open
 python ./yhostack/tools/yhostack.py --root <project-path> task list
-# After verification: under ## Acceptance criteria use one - [x] result per line.
+# Manual acceptance: - [x] Export 10 rows (observed: reopened CSV and confirmed 10)
+# Command acceptance: - [x] Export check passes (check: export)
+python ./yhostack/tools/yhostack.py --root <project-path> checks --task export-report --job '{"name":"export","command":["npm","test"]}'
 python ./yhostack/tools/yhostack.py --root <project-path> task archive --slug export-report
 ```
 
-`init` previews; `--apply` creates minimal configuration and task directories without generating root guidance. `context` explicitly discovers project guidance and rules for the target paths; it is not an automatic context hook. Keep an existing task system instead of creating parallel records.
+`init` previews; `--apply` creates minimal configuration and task directories without generating root guidance. `context` explicitly discovers project guidance and rules for the target paths; it is not an automatic context hook. Keep an existing task system instead of creating parallel records. Before archiving, every checked criterion records how it was actually verified: use `observed:` for manual or interactive acceptance and describe what you saw; use `check:` to bind it to the latest passing `checks --task` command for that task. A human judges observations. `check` only tests the process exit code, so put meaningful assertions in the test or command itself. The helper no longer treats file existence or URL format as proof of content.
 
 Substantial, multi-step, or likely cross-session work defaults to one task file; `task new` also creates an append-only `<slug>.decisions.tsv`. Log key decisions, completed verifiable slices, pivots, blockers, pauses, and final verification with reasons, evidence pointers, and results, not routine actions. The task file owns current state; the log preserves process facts that cannot be recovered from the final code. The coordinator should append entries at meaningful checkpoints rather than trying to reconstruct the trail at the end.
 
@@ -276,4 +285,4 @@ Delegation uses the active environment: native `task` under OMP, Codex's native 
 
 </details>
 
-**License note:** this package is marked `UNLICENSED` in `package.json`; open-source references do not make this package MIT. The reviewed pstack, Matt Pocock skills, and Trellis sources use MIT, MIT, and AGPL-3.0 respectively; beautify-github-readme uses MIT. Selected workflows are expressed in original wording rather than copied source skill files. Direct future transplants must preserve applicable notices and be reviewed for license obligations.
+**License note:** this package has no open-source license grant of its own. The included verbatim Matt Pocock and pstack skill snapshots are distributed under their respective MIT licenses, whose original texts ship alongside them. `sources.json` records source revisions and per-file SHA-256 hashes. Their licenses do not grant rights to the rest of yhostack. Trellis uses AGPL-3.0 and beautify-github-readme MIT; neither source's code or original skill text is included here.

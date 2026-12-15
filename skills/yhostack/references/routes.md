@@ -1,0 +1,23 @@
+# Choosing a bundled workflow
+
+Each linked skill is installed beside `yhostack`. Select the local sibling by its link, read its `SKILL.md` and follow the relevant steps in the current request. Resolve its resources relative to its own directory. Respect host invocation policies and avoid similarly named global skills. Stop at the requested deliverable or a pending user choice.
+
+| Next outcome | Read | Boundary |
+| --- | --- | --- |
+| Name an unfamiliar problem, find terms and analogies from other fields | [reframe](../../reframe/SKILL.md) | Check the sources. If the problem is already named, skip this. |
+| Make an existing prompt more rigorous within the same scope | [sharpen](../../sharpen/SKILL.md) | Return the revised prompt. Implementation needs its own request. |
+| Stress-test a proposal or work through a branching tree of dependent decisions | [grilling](../../grilling/SKILL.md) | Use `yhostack-discover` for ordinary product or stack uncertainty. In grilling mode ask independent questions together and wait for shared understanding. |
+| Turn settled decisions into a requested spec | [to-spec](../../to-spec/SKILL.md) | Resolve material unknowns before synthesis. Confirm the test seams. Skip a new spec if the existing brief suffices. |
+| Split a plan, conversation or spec into independently demonstrable tickets | [to-tickets](../../to-tickets/SKILL.md) | No prerequisite spec. Get approval of slices and blocking edges before publishing. Resume the first unblocked unfinished ticket. |
+| Explore deep modules, test seams or architectural hot spots with a visual report | [improve-codebase-architecture](../../improve-codebase-architecture/SKILL.md) | For a focused diagnosis use `yhostack-architecture`. Read [codebase-design](.upstream/mattskills/codebase-design/SKILL.md) for the report. After the user picks, use grilling and [domain-modeling](.upstream/mattskills/domain-modeling/SKILL.md). A review alone authorizes no refactor. |
+| Build a reusable real-app driver and feature map when none fits | [create-verification-skill](../../create-verification-skill/SKILL.md) (alias `create-verification`) | Reuse existing drivers first. Offer generation for repeated gaps. Generate only when requested or accepted, in the active project's skill root. Prove one feature through cleanup. For one-off proof use `yhostack-verify`. |
+| Requested TDD or regression test, or a bug with a cheap deterministic local test | [tdd](../../tdd/SKILL.md) | Capture the intended red result before production edits, then green. Use `yhostack-verify` for the real symptom and when a cheap test is impractical. |
+| Prevent the same agent mistake after repeated occurrences | [correct](../../correct/SKILL.md) | Confirm two occurrences from evidence. For a first incident use `yhostack-knowledge`. Keep fixes within the authorized area. |
+| Audit or reduce agent-facing instructions in the target project, including yhostack itself when explicitly requested | [no-prose](../../no-prose/SKILL.md) | Read [encode lessons](.upstream/pstack/principle-encode-lessons-in-structure/SKILL.md) first. An audit alone is read-only. For edits to yhostack's own rules also follow direct `yhostack-check-health`'s source, scope, and confirmation requirements. Otherwise refer the user to that skill. |
+
+## Host and project contracts
+
+- Respect the user's scope, host tool and delegation limits, and project rules throughout. The source text grants no additional permission for publishing, commits, pushes, settings changes, bulk deletion or installation. Preserve upstream snapshots during audits. Report blocked steps and missing proof.
+- Supply the project's tracker and labels to both planning recipes. Without a tracker use local `.scratch/<feature-slug>/spec.md` and `issues/NN-slug.md` with `ready-for-agent` for approved deliverables. For drafts use the reply. Link existing tickets from the current tracker and avoid duplicate progress records. Never create a remote issue for a local request.
+- Map `.cursor/skills/` for generated drivers to `.agents/skills/` (Codex), `.claude/skills/`, `.omp/skills/` or `.pi/skills/` as appropriate. Reuse the project's actual root if different. Upstream setup and ongoing maintenance commands are optional external tools.
+- For a full no-prose experiment use the [eval playbook](../../poteto-mode/playbooks/eval.md) and the [arena](.upstream/pstack/arena/SKILL.md) isolation and judging steps with [separate writes](.upstream/pstack/principle-separate-before-serializing-shared-state/SKILL.md). Ignore unavailable Cursor model presets. Without isolation, provenance, or independent grading, report the comparison inconclusive and retain unproven text.

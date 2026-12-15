@@ -1,0 +1,46 @@
+{
+  "mattskills": {
+    "repository": "https://github.com/mattpocock/skills",
+    "revision": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
+    "files": {
+      "yhostack/references/.upstream/mattskills/LICENSE": "4981c5f6a90eb3a969dacabb9350f5a75695ff3910b39b6534952908dfdc5ff7",
+      "grilling/SKILL.md": "707f369a30a7325c6d5ea5f2fa9248914ccb8e84ef9006702b6ef676304cabdd",
+      "grilling/agents/openai.yaml": "ad75163922ff8263acdd25ebc37420e8fcf1fccb93483fd5742e9bd26f5c45f6",
+      "to-spec/SKILL.md": "c73a2250beac0479e384f5466e834bb54ce6e30b7f8705e9999ba840d9d59b36",
+      "to-spec/agents/openai.yaml": "55037139831219743dda1f716fe69eab3366e922529f69cc988fea3b1d34c74a",
+      "to-tickets/SKILL.md": "63661ca42b9a20bb6f922f01bb96693e0c24670db0ce32f8278fa4c52a01658c",
+      "to-tickets/agents/openai.yaml": "e396b8caaf6cdd95c94cf707a7ca2fa5c3a04b37ae5d4301b5b360a7ff7a34cb",
+      "improve-codebase-architecture/HTML-REPORT.md": "870acb4262373ae536af7d1f4a9b56d33e7e7faa632bd425c09edb4f897fb828",
+      "improve-codebase-architecture/SKILL.md": "f966ed69e56b37b8b616290a4134ce219bccb07f4f03fc05fa3e410121955533",
+      "improve-codebase-architecture/agents/openai.yaml": "6b69701fc3f4f31ec626c1ae5c090dc5c640fab147a63be81b575c2f9c5231fa",
+      "yhostack/references/.upstream/mattskills/codebase-design/DEEPENING.md": "a67260cb384580b60430486edeb47a6e656ea5f8a42b7196b24461459031f00c",
+      "yhostack/references/.upstream/mattskills/codebase-design/DESIGN-IT-TWICE.md": "43e788220bde5ce60c5f8932b6bde7a758ed63e22ddc0d658dbf6460d8950a6c",
+      "yhostack/references/.upstream/mattskills/codebase-design/SKILL.md": "362b0bec828219d9f4b08ca7c466164e67253bdd817359258e60d2e9c5692a8f",
+      "yhostack/references/.upstream/mattskills/codebase-design/agents/openai.yaml": "967df5c80a2a00e8fea9ce0e7914fb57114c93d16baa3b7743347a4dfeed61fc",
+      "yhostack/references/.upstream/mattskills/domain-modeling/ADR-FORMAT.md": "471b39e9462b9c8c7e1db226d74f32454f996005a7b0649783001e927b3e5b7f",
+      "yhostack/references/.upstream/mattskills/domain-modeling/GLOSSARY-FORMAT.md": "16a4885a8e214b1b9aae1ff8dbb28acf2611a25834203586edc5b02e64143b26",
+      "yhostack/references/.upstream/mattskills/domain-modeling/SKILL.md": "e841e46f5e60d4117d2c64dedbdf5c2ac12ea7429258e14791600e29371ac1e9",
+      "yhostack/references/.upstream/mattskills/domain-modeling/agents/openai.yaml": "ce496c77c77a090877bff10f198c9770fb52e23088351350ea0826380f948ff8"
+    }
+  },
+  "pstack": {
+    "repository": "https://github.com/cursor/plugins/tree/main/pstack",
+    "revision": "0.15.51",
+    "files": {
+      "yhostack/references/.upstream/pstack/LICENSE": "0b179de8c206d95074651dc54810d1278cbe3c7edef85f6d3eb09c7bd2c2f02f",
+      "reframe/SKILL.md": "9720bfca62cb09c1b27b718ac823d970c39f1f65d3019bb0acb26c6ed9648329",
+      "sharpen/SKILL.md": "bb404a4c765837944ee21c51aee9010c7ddbdabafeaf79b9cda45c966271ffdc",
+      "create-verification-skill/SKILL.md": "106cd3c3edb1409989629da69186fcc1f06f26f9b645eb11b380489b75c5b86e",
+      "create-verification-skill/references/feature-map-example/README.md": "9f75fc7925f811327c9cbc3d4c152117381ea32517dc7acc1f63f6f0879b6f31",
+      "create-verification-skill/references/feature-map-example/create-note.md": "ca170daf8d458e230534028f38c77162e69bb2cd0d08fbd63650519773a8ca54",
+      "create-verification-skill/references/feature-map-example/search.md": "4354bea1d267938804f57febea2e729207981e537699a6df819cb86fbf83fe8f",
+      "tdd/SKILL.md": "dc438d0d5e59482d88643eaffc2d85547a248aba2987c79ed74b3b2f280a2f11",
+      "correct/SKILL.md": "751860d7e5d0f1d2a6c1eced47fd3806539b692499b359ffcb9bf7e5202e0a7f",
+      "no-prose/SKILL.md": "2796d3c517f42897550b2bd2237021ded2a16e21a139b742a56c4cc05c3e66c5",
+      "poteto-mode/playbooks/eval.md": "18bf2c9ae347aeb773650ed60e1d376e4315e8581a1dfeccfe3032f8e34bd20e",
+      "yhostack/references/.upstream/pstack/principle-encode-lessons-in-structure/SKILL.md": "7d15a5c25fb162482c4e6aa00beeb0ecc46294fe9f30751e079dbfe0b599328a",
+      "yhostack/references/.upstream/pstack/arena/SKILL.md": "1e88dec891dfee88a9afb16623ddfd6128e3631bb966f11a47b5e0ad5dbc0410",
+      "yhostack/references/.upstream/pstack/principle-separate-before-serializing-shared-state/SKILL.md": "a649940f7aa2642b0100d74110e7f576e9dac4d0897f55bed26b37a8d1b439c2"
+    }
+  }
+}

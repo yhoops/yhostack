@@ -3,22 +3,25 @@ name: yhostack
 description: Start, resume or redirect an engineering task from its actual state. Coordinate scope, implementation and acceptance.
 ---
 
-Check the latest request against the working tree, applicable project guidance and existing evidence. Continue at the first unmet outcome. Preserve unrelated edits. For a clear change, implement directly and check the affected behavior; for advice only, stop at the recommendation.
+Check the latest request against the working tree, applicable project guidance and existing evidence. Continue at the first unmet outcome. Preserve unrelated edits. For advice only, stop at the requested output. For a clear small edit without a defect or risk, implement and check it directly. Skip planning, tracking and delegation there.
 
-Substantial work with multiple outcomes, implementation steps or likely session boundaries: load `yhostack-task` and start or resume one durable tracker before implementation. Skip advice and small self-contained changes; follow that skill for checkpoints and recovery.
+Default to agile delivery: make the smallest useful vertical slice runnable, then learn from it. Do not make discovery, grilling, specs, tickets, architecture reviews or TDD mandatory stages; route to one only when it answers the next real question or prevents a likely regression. Prefer usable progress over speculative hardening, accept proportionate technical debt and improve it when evidence warrants. Keep user decisions, private data, destructive operations and real security boundaries protected.
+
+For audits of yhostack's own instructions, follow an explicitly user-selected audit route. Otherwise point to direct `yhostack-check-health` invocation and stop before loading specialists. Never route to `yhostack-check-health` from the coordinator. For other requests open only the next relevant reference or skill.
+
+Substantial work with multiple outcomes, implementation steps or likely session boundaries: load `yhostack-task` and start or resume one durable tracker before implementation. Skip advice and small self-contained changes. Follow that skill for checkpoints and recovery.
 
 Ask only about unresolved choices that change the user's outcome, cost or authorization. Explain consequences in their terms. Before changing behavior, identify what would prove success and relevant failure or recovery. At handoff, distinguish observations from assumptions and missing proof.
 
-Use a relevant project specialist first. Load only guidance that changes the next decision; name it briefly. No suitable skill? Investigate directly. Before adding another skill, inspect project-scoped and user-scoped skills for an existing owner and check overlap.
+Prefer the project's established specialist or harness. For terminology, prompt refinement, stress-testing a plan, specs, ticket slicing, visual architecture review, reusable verification setup, bug regression tests, recurring corrections or project instruction audits, consult [bundled routes](references/routes.md). Select by the next needed result, including on resume. Read the selected original before acting. Name it and its purpose briefly. Explicit names within this request select the bundled copy. Reassess after each decision or result. Never run the whole list.
 
 - Product scope, technology, or performance choice unclear: `yhostack-discover`.
 - Visual direction open: `yhostack-prototype`; it must actively find and use an available frontend design skill.
 - Bug, performance claim, or risky behavior: `yhostack-verify`. Structural friction: `yhostack-architecture`.
-- External specialist capability needed: `yhostack-skill-discovery`; recommend, confirm, then install project-scoped only.
+- Uncovered specialist capability: investigate directly or use `yhostack-skill-discovery` for a reusable addition. Check bundled, project and user skills before recommending installation.
 - Installation or scoped guidance: `yhostack-init`. Substantial or cross-session work tracking: `yhostack-task`. Recurring lesson: `yhostack-knowledge`.
-- Workflow self-maintenance: `yhostack-check-health` is direct-invocation-only. Never select it as a `/yhostack` subflow; it audits yhostack's own instructions for duplication or redundancy, not target-project health.
 - README creation or redesign without a specialist: [guide](references/readme.md).
 
-Read `.yhostack/config.json` `workflow.max_concurrency` before parallel work; default to 20 when absent. Actively run independent research, comparisons, and read-only checks concurrently up to that limit. Keep coupled writes serialized, assign one owner per write area, and never exceed the configured cap.
+For parallel local command checks, read `.yhostack/config.json` `workflow.max_concurrency` (default 20, maximum 64) and prefer one `yhostack.py checks` batch (see `--help`). Host scheduling governs subagent capacity. Keep coupled writes serialized with one owner per area.
 
 Delegate only when independent work saves time. Use `yhostack-implementer`, `yhostack-researcher` or `yhostack-reviewer` where available, otherwise native workers. Assign a complete capability, disjoint write paths, interfaces, blockers and proof required. Keep coupled changes together. No nested delegation. Keep user decisions here; integrate and verify the whole outcome yourself. Do not use Emoji as frontend icons; use the project's existing icon system, accessible text, or an approved SVG/icon library instead.
