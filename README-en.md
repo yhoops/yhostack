@@ -35,7 +35,25 @@ cd my-project
 yhostack init
 ```
 
-Simplified Chinese is the default. Press Enter to continue or use the arrow keys to select English. Set `--lang zh` or `--lang en` for one invocation. Edit the suggested local identity or Git name. Detected hosts start selected. Move with ↑↓, toggle with Space, select all with A, invert with I, confirm with Enter or cancel with Ctrl+C.
+Simplified Chinese is the default. Press Enter to continue or use the arrow keys to select English. Set `--lang zh` or `--lang en` for one invocation. Edit the suggested local identity or Git name, including Chinese names. Detected hosts start selected. Move with ↑↓, toggle with Space, select all with A, invert with I, confirm with Enter or cancel with Esc or Ctrl+C.
+
+The wizard expands the current step and collapses confirmed choices to one line. Cyan marks keyboard focus, green marks completed steps, and yellow highlights host trust actions. The completion page lists configured hosts, your workspace and startup commands.
+
+```text
+  ◢ yhostack  v0.2.1
+  │
+  ✓  Language  English
+  ✓  Developer yhoops
+  ◆  Choose platforms  Selected 2/4
+  │  › [✓] Claude Code                    Detected
+  │    [✓] Codex                          Detected
+  │    [ ] Oh My Pi                       Not detected
+  │    [ ] Pi                             Not detected
+  │  ↑↓ Move   Space Toggle   A All   I Invert
+  └  Enter Confirm   Esc Cancel
+```
+
+Resizing adapts the layout, and long paths wrap to terminal columns. Set `NO_COLOR=1` to disable colors or `YHOSTACK_ASCII=1` to use ASCII structural symbols. Piped output and `TERM=dumb` use linear text. Supply a developer name and platform flags for these environments.
 
 Choose one example. With only `-u` the wizard asks for platforms. Supplying both the name and platform flags installs immediately. Use `--dry-run` to preview.
 

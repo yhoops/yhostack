@@ -9,11 +9,10 @@ const { manifestPathFor, readManifest, sha256 } = require('./update.cjs');
 const { validDeveloper } = require('./session-context.cjs');
 const { planHook } = require('./hook-install.cjs');
 const { version } = require('../package.json');
-const { menu, input, Cancelled } = require('./terminal.cjs');
+const { Wizard, Cancelled } = require('./terminal.cjs');
 
 const labels = { claude: 'Claude Code', codex: 'Codex', omp: 'Oh My Pi', pi: 'Pi' };
 const identity = '.yhostack/.developer';
-const color = (code, text) => process.stdout.isTTY && !process.env.NO_COLOR ? '\x1b[' + code + 'm' + text + '\x1b[0m' : text;
 
 function detected(root, name) {
   if (fs.existsSync(path.join(root, '.' + name)) || fs.existsSync(path.join(root, manifestPathFor(name)))) return true;
@@ -78,6 +77,8 @@ function stageProject(tx, root, developer, t) {
 function prepare({ root, developer, selected, agents }, t) {
   const tx = transaction(root);
   const workspace = stageProject(tx, root, developer, t);
+  const preserved = new Set();
+  const hooks = [];
   for (const platform of selected) {
     const relative = manifestPathFor(platform);
     const before = tx.read(relative);
@@ -91,7 +92,7 @@ function prepare({ root, developer, selected, agents }, t) {
       const tracked = manifest.files[destination] || shared?.[destination];
       if (existing && !existing.equals(data)) {
         if (!tracked) throw new Error(t('已有文件内容不同', 'Existing file differs') + ': ' + destination);
-        console.log(t('保留已有文件', 'Keep existing file') + ' · ' + destination);
+        preserved.add(destination);
         manifest.files[destination] = tracked;
         tx.stage(destination, existing, existing);
         continue;
@@ -102,77 +103,130 @@ function prepare({ root, developer, selected, agents }, t) {
     const hook = planHook(root, platform, assets, inspectPath);
     if (hook) {
       tx.stage(hook.relative, hook.data, hook.before === null ? null : Buffer.from(hook.before));
-      console.log('  SessionStart · ' + path.join(root, hook.relative));
+      hooks.push(hook.relative);
     }
     tx.stage(relative, JSON.stringify(manifest, null, 2) + '\n', before);
   }
-  return { tx, workspace };
+  return { tx, workspace, preserved, hooks };
 }
 
-async function runInit(options, locale) {
+async function runInit(options, locale, formatError = error => error.message) {
   const { t } = locale;
   const root = path.resolve(options.root || '.');
   if (!fs.lstatSync(root).isDirectory()) throw new Error(t('请选择项目目录', 'Expected project directory') + ' · ' + root);
   options.root = fs.realpathSync(root);
   const interactive = !options.legacy && (!options.developer || !options.selected.length);
-  if (interactive && !(process.stdin.isTTY && process.stdout.isTTY)) {
+  const rich = process.stdout.isTTY && process.env.TERM !== 'dumb';
+  if (interactive && !(process.stdin.isTTY && rich)) {
     throw new Error(t('非交互安装需要开发者名和平台', 'Non-interactive init requires a developer and a platform') + ' · yhostack init -u NAME --codex');
   }
-  if (interactive) {
-    console.log(color('1;36', [
-      ' Y   Y  H   H   OOO   SSSS  TTTTT   AAA    CCCC  K  K',
-      '  Y Y   HHHHH  O   O  SS      T    A   A  C      KKK ',
-      '   Y    H   H  O   O    SS    T    AAAAA  C      K  K',
-      '   Y    H   H   OOO   SSSS    T    A   A   CCCC  K   K',
-    ].join('\n')) + '  v' + version);
-    if (!locale.lang) locale.lang = await menu('◆ 选择语言 / Language', ['简体中文', 'English']) ? 'en' : 'zh';
-    console.log(t('产品与工程工作流', 'Product and engineering workflow'));
-  }
-  const invalid = t('开发者名称无效，请使用有效的目录名（1–80 个字符）', 'Invalid developer name. Use a valid directory name (1–80 characters).');
-  if (!options.developer) {
-    let suggestion = suggestedDeveloper(root);
-    if (options.legacy) options.developer = suggestion || 'developer';
-    else {
-      do {
-        options.developer = await input(t('◆ 开发者名称  ', '◆ Developer name  '), suggestion);
-        if (!validDeveloper(options.developer)) console.log(invalid);
-        suggestion = '';
-      } while (!validDeveloper(options.developer));
+  const ui = rich ? new Wizard({ version, locale }) : null;
+  const navigation = () => [t('↑↓ 移动   Enter 确认   Esc 取消', '↑↓ Move   Enter Confirm   Esc Cancel')];
+  let applying = false;
+  try {
+    if (interactive && !locale.lang) {
+      locale.lang = await ui.menu('选择语言 / Language', [{ label: '简体中文' }, { label: 'English' }], {
+        help: ['↑↓ 移动 / Move   Enter 确认 / Confirm', 'Esc 取消 / Cancel'],
+      }) ? 'en' : 'zh';
     }
-  }
-  if (!validDeveloper(options.developer)) throw new Error(invalid);
-  if (!options.selected.length) {
-    const found = platforms.map(name => detected(root, name));
-    const rows = platforms.map((name, i) => labels[name].padEnd(17) + (found[i] ? t('已检测', 'Detected') : t('未检测', 'Not detected')));
-    const indexes = await menu(t('◆ 选择至少一个平台', '◆ Choose one or more platforms'), rows, {
-      checked: found.flatMap((yes, i) => yes ? [i] : []),
-      help: t('↑↓ 移动  Space 选择  A 全选  I 反选  Enter 确认  Esc 取消', '↑↓ Move  Space Toggle  A All  I Invert  Enter Confirm  Esc Cancel'),
+    ui?.complete(t('语言', 'Language'), locale.lang === 'en' ? 'English' : '简体中文');
+    const invalid = t('开发者名称无效，请使用有效的目录名（1–80 个字符）', 'Invalid developer name. Use a valid directory name (1–80 characters).');
+    if (!options.developer) {
+      const suggestion = suggestedDeveloper(root);
+      options.developer = options.legacy ? suggestion || 'developer' : await ui.input(t('开发者名称', 'Developer name'), suggestion, {
+        valid: validDeveloper, invalid, help: [t('Enter 确认   Esc 取消', 'Enter Confirm   Esc Cancel')],
+      });
+    }
+    if (!validDeveloper(options.developer)) throw new Error(invalid);
+    ui?.complete(t('开发者', 'Developer'), options.developer);
+    if (!options.selected.length) {
+      const found = platforms.map(name => detected(root, name));
+      const indexes = await ui.menu(t('选择平台', 'Choose platforms'), platforms.map((name, i) => ({
+        label: labels[name], meta: found[i] ? t('已检测', 'Detected') : t('未检测', 'Not detected'),
+      })), {
+        checked: found.flatMap((yes, i) => yes ? [i] : []),
+        help: [t('↑↓ 移动   Space 选择   A 全选   I 反选', '↑↓ Move   Space Toggle   A All   I Invert'), t('Enter 确认   Esc 取消', 'Enter Confirm   Esc Cancel')],
+        empty: t('请至少选择一个平台', 'Choose at least one platform'),
+      });
+      options.selected = indexes.map(i => platforms[i]);
+    }
+    ui?.complete(t('平台', 'Platforms'), options.selected.map(name => labels[name]).join(' · '));
+    const preview = options.dryRun || (options.legacy && !options.apply);
+    if (ui) ui.show({ status: 'working', title: t('检查项目与安装环境…', 'Checking project and environment…') });
+    else console.log(t('安装预检', 'Install preflight') + ' · ' + options.root);
+    const { tx, workspace, preserved, hooks } = prepare(options, t);
+    const fields = [
+      { label: t('项目目录', 'Project'), value: options.root },
+      { label: t('工作区', 'Workspace'), value: workspace + '/' },
+    ];
+    const details = [t('项目工作流与技能 · 原生上下文 Hooks', 'Project workflow and skills · Native context hooks'),
+      t('开发者工作区 · 任务与验收管理', 'Developer workspace · Tasks and acceptance')];
+    if (preserved.size) details.push({ kind: 'warning', text: t('将保留本地修改的文件 ', 'Preserving locally edited files ') + preserved.size });
+    ui?.complete(t('环境预检', 'Preflight'), t('通过', 'Passed'));
+    if (preview) {
+      if (ui) { ui.show({ title: t('安装预览', 'Install preview'), fields, details, final: true }); ui.close(); }
+      else console.log(fields.map(field => field.value).join('\n'));
+      for (const relative of hooks) console.log('SessionStart · ' + path.join(options.root, relative));
+      for (const { relative, before, data } of tx.files.values()) {
+        const action = preserved.has(relative) ? t('保留本地修改', 'Preserve local edit') : !before ? t('新增', 'Add') : before.equals(data) ? t('保留', 'Keep') : t('修改', 'Change');
+        console.log(action + ' ' + relative);
+      }
+      return console.log(t('预览完成，未写入文件。', 'Preview complete. No files written.'));
+    }
+    if (interactive && await ui.menu(t('确认安装', 'Confirm installation'), [
+      { label: t('确认安装', 'Install now') }, { label: t('取消', 'Cancel') },
+    ], { fields, details, help: navigation() })) throw new Cancelled();
+    const working = t('正在安装项目工作流…', 'Installing project workflow…');
+    if (ui) ui.show({ status: 'working', title: working });
+    else console.log(working);
+    let processed = 0;
+    let lastRender = Date.now();
+    // Give the terminal a chance to flush the status before synchronous file operations.
+    await new Promise(resolve => setImmediate(resolve));
+    applying = true;
+    tx.apply(entry => {
+      processed++;
+      if (ui && Date.now() - lastRender >= 80) {
+        ui.show({ status: 'working', title: working, details: [t('配置文件 ', 'Configuring files ') + processed + '/' + tx.files.size,
+          { text: entry.relative, kind: 'muted' }] });
+        lastRender = Date.now();
+      }
     });
-    options.selected = indexes.map(i => platforms[i]);
-  }
-  const preview = options.dryRun || (options.legacy && !options.apply);
-  console.log(color('36', preview ? t('◆ 预览', '◆ Preview') : t('◆ 安装预检', '◆ Install preflight')) + ' · ' + options.root);
-  console.log('  ' + options.selected.map(name => labels[name]).join(' / '));
-  const { tx, workspace } = prepare(options, t);
-  console.log('  ' + workspace);
-  console.log(t('  项目技能 · 原生 Hook · 开发者工作区 · 任务与验收', '  Project skills · Native hooks · Workspace · Tasks and acceptance'));
-  if (preview) {
-    for (const { relative, before, data } of tx.files.values()) {
-      const action = !before ? t('新增', 'Add') : before.equals(data) ? t('保留', 'Keep') : t('修改', 'Change');
-      console.log(action + ' ' + relative);
+    const hookStatus = t('Hook 已注册', 'Hook registered');
+    const slash = options.selected.filter(name => name !== 'codex').map(name => labels[name]);
+    const next = [];
+    if (slash.length) next.push({ text: slash.join(' · '), kind: 'muted' }, { text: '  /yhostack', kind: 'active' });
+    if (options.selected.includes('codex')) next.push({ text: 'Codex', kind: 'muted' }, { text: '  $yhostack', kind: 'active' });
+    const trust = [t('请在宿主中信任项目并开启新会话', 'Trust the project in your host and start a new session')];
+    if (options.selected.includes('codex')) trust.push(t('Codex 需通过 /hooks 或设置审核并信任 Hook', 'In Codex, review and trust hooks in /hooks or Settings'));
+    if (ui) {
+      ui.show({ completed: [], status: 'success', title: t('安装完成', 'Installed'), final: true,
+        fields: [{ label: t('项目', 'Project'), value: path.basename(options.root) },
+          { label: t('开发者', 'Developer'), value: options.developer }, { label: t('工作区', 'Workspace'), value: workspace + '/' }],
+        details: ['', ...options.selected.map(name => ({ text: labels[name].padEnd(11) + '  ' + hookStatus, kind: 'success' })),
+          ...(preserved.size ? [{ text: t('已保留本地修改文件 ', 'Preserved locally edited files ') + preserved.size, kind: 'warning' }] : []),
+          '', t('开始使用', 'Get started'), ...next, '', ...trust.map(text => ({ text: '! ' + text, kind: 'warning' }))],
+        help: [t('准备就绪', 'Ready')],
+      });
+    } else {
+      console.log(t('安装完成', 'Installed') + ' · ' + workspace);
+      for (const name of options.selected) console.log(labels[name] + ' · ' + hookStatus + t('，调用 ', ', invoke ') + (name === 'codex' ? '$yhostack' : '/yhostack'));
+      if (preserved.size) console.log(t('已保留本地修改文件 ', 'Preserved locally edited files ') + preserved.size);
+      for (const text of trust) console.log(text);
     }
-    return console.log(t('预览完成，未写入文件。', 'Preview complete. No files written.'));
-  }
-  if (interactive && await menu(t('◆ 确认安装？', '◆ Install now?'), [t('是', 'Yes'), t('否', 'No')])) throw new Cancelled();
-  console.log(t('◇ 正在安装工作流…', '◇ Installing workflow…'));
-  tx.apply();
-  console.log(color('32', t('✓ 安装完成', '✓ Installed')) + ' · ' + workspace);
-  for (const name of options.selected) {
-    const hook = ['codex', 'claude'].includes(name) ? 'SessionStart' : 'before_agent_start';
-    console.log('  ✓ ' + labels[name] + ' · ' + hook + t(' 已注册，调用 ', ' registered, invoke ') + (name === 'codex' ? '$yhostack' : '/yhostack'));
-  }
-  console.log(t('在宿主中信任项目并开启新会话以加载 Hook。', 'Trust the project in your host and start a new session to load hooks.'));
-  if (options.selected.includes('codex')) console.log(t('在 Codex /hooks 或设置中审核并信任 Hook。', 'Review and trust the hook in Codex /hooks or Settings > Hooks.'));
+  } catch (error) {
+    if (ui) {
+      if (error instanceof Cancelled) ui.show({ completed: [], status: 'cancel', title: t('已取消安装', 'Installation cancelled'), final: true });
+      else ui.show({ status: 'error', title: applying ? t('安装失败', 'Installation failed') : t('环境预检失败', 'Preflight failed'),
+        details: [formatError(error)], final: true, help: [error.rolledBack ? error.rollbackFailed?.length
+          ? t('部分文件未能恢复，请检查以上路径', 'Some files could not be restored. Check the paths above')
+          : t('已恢复本次修改', 'Changes from this installation were rolled back')
+          : applying ? t('安装未完成', 'Installation did not complete') : t('本次未写入文件', 'No files written')],
+      });
+      error.reported = true;
+    }
+    throw error;
+  } finally { ui?.close(); }
 }
 
 module.exports = { runInit, prepare };

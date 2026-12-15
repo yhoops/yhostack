@@ -120,7 +120,7 @@ async function main(args) {
   const command = args.shift();
   if (!command || ['--help', '-h'].includes(command) || args.includes('-h') || args.includes('--help')) return help(command);
   if (command === '--version') return console.log(version);
-  if (command === 'init') return runInit(parseInit(args), locale);
+  if (command === 'init') return runInit(parseInit(args), locale, errorText);
   if (['version', 'check', 'update', 'uninstall'].includes(command)) return maintain(command, args);
   throw new Error(t('未知命令', 'Unknown command') + ' · yhostack --help');
 }
@@ -153,10 +153,10 @@ function errorText(error) {
 
 main(process.argv.slice(2)).catch(error => {
   if (error instanceof Cancelled) {
-    console.log(t('已取消安装。', 'Installation cancelled.'));
-    process.exitCode = 130;
+    if (!error.reported) console.log(t('已取消安装。', 'Installation cancelled.'));
+    process.exitCode = error.exitCode;
     return;
   }
-  console.error(t('yhostack 操作失败 · ', 'yhostack: ') + errorText(error));
+  if (!error.reported) console.error(t('yhostack 操作失败 · ', 'yhostack: ') + errorText(error));
   process.exitCode = 1;
 });

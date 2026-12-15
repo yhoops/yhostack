@@ -77,7 +77,7 @@ function transaction(root) {
     }
   }
 
-  function apply() {
+  function apply(onProgress) {
     const written = [];
     const removed = [];
     const created = [];
@@ -98,12 +98,17 @@ function transaction(root) {
           const temporary = file + '.' + crypto.randomUUID() + '.removed';
           fs.renameSync(file, temporary);
           removed.push({ entry, temporary });
+          onProgress?.(entry);
           continue;
         }
-        if (before?.equals(data)) continue;
+        if (before?.equals(data)) {
+          onProgress?.(entry);
+          continue;
+        }
         entry.mode = before ? fs.statSync(file).mode : undefined;
         safeWrite(file, data, entry.mode, !before);
         written.push(entry);
+        onProgress?.(entry);
       }
       for (const { temporary } of removed) fs.unlinkSync(temporary);
     } catch (error) {
@@ -127,6 +132,8 @@ function transaction(root) {
         catch (err) { if (err.code !== 'ENOTEMPTY') failed.push(dir); }
       }
       if (failed.length) error.message += ' / Rollback incomplete: ' + failed.join(', ');
+      error.rolledBack = true;
+      error.rollbackFailed = failed;
       throw error;
     } finally {
       fs.rmdirSync(lock);
