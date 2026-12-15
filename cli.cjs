@@ -1,239 +1,146 @@
 #!/usr/bin/env node
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
-const { createInterface } = require('node:readline/promises');
 const { version } = require('./package.json');
-const { getAssets, resolveRoot } = require('./tools/assets.cjs');
-const { manifestPathFor, runUpdateCommand, checkProject, installedVersion, sha256 } = require('./tools/update.cjs');
+const { platforms, resolveRoot } = require('./tools/assets.cjs');
+const { installedPlatforms, installedVersion, checkProject, latestRelease, parseArgs, updateProject } = require('./tools/update.cjs');
+const { runInit } = require('./tools/install.cjs');
+const { Cancelled } = require('./tools/terminal.cjs');
 
-function assertPath(root, relative) {
-  const parts = relative.split('/');
-  let current = root;
-  for (let i = 0; i < parts.length; i++) {
-    current = path.join(current, parts[i]);
-    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-    if (!stat) continue;
-    if (stat.isSymbolicLink()) throw new Error(`Refusing linked path: ${current}`);
-    if (i < parts.length - 1 && !stat.isDirectory()) throw new Error(`Expected directory: ${current}`);
-    if (i === parts.length - 1 && !stat.isFile()) throw new Error(`Expected regular file: ${current}`);
+const locale = { lang: null, t: (zh, en) => locale.lang === 'en' ? en : zh };
+const { t } = locale;
+
+function help(command) {
+  console.log('yhostack v' + version);
+  const usage = t('用法', 'Usage') + ' · yhostack ';
+  if (command === 'init') {
+    console.log(usage + 'init [-u NAME] [--claude] [--codex] [--omp] [--pi] [--root DIR] [--dry-run] [--lang zh|en]');
+    console.log(t('缺少参数时打开向导。指定开发者和平台后直接安装。', 'Missing arguments open the wizard. A name and platform flags install directly.'));
+    console.log(t('--dry-run 仅预览，--no-agents 跳过助手角色。', '--dry-run previews changes. --no-agents skips helper roles.'));
+    console.log(t('兼容参数', 'Legacy options') + ' · --platform <claude|omp|codex|pi> [--scope project] [--apply] [--enable-hooks]');
+    console.log(t('旧式 --platform 接受逗号分隔列表，需加 --apply 写入。项目默认启用 Hook。', 'Legacy --platform takes a comma-separated list and requires --apply to write. Project hooks are enabled by default.'));
+  } else if (['version', 'check', 'update'].includes(command)) {
+    console.log(usage + command + ' [--root DIR] [--platform <claude|omp|codex|pi>] [--lang zh|en]');
+    console.log(t('默认管理项目内全部已安装平台。version 离线查询，check 对比 GitHub 最新稳定版。', 'Defaults to all installed project platforms. version works offline. check compares the latest stable GitHub release.'));
+    if (command === 'update') console.log(t('默认升级并备份。--dry-run 预览，--ref 指定分支或标签，--overwrite 覆盖本地修改。', 'Applies upgrades with backups. --dry-run previews, --ref selects a branch or tag, --overwrite replaces local edits.'));
+  } else {
+    console.log(usage + '<init|version|check|update> [--lang zh|en]');
+    console.log(t('在项目目录运行 yhostack init。使用 yhostack <命令> --help 查看详情。', 'Run yhostack init in a project. See yhostack <command> --help for details.'));
   }
 }
 
-function parseVersionArgs(args, command) {
-  const options = { root: null, platform: null, scope: 'project' };
+function parseInit(args) {
+  const options = { agents: true, selected: [] };
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
-    if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
+    if (seen.has(flag)) throw new Error(t('重复选项', 'Repeated option') + ' ' + flag);
     seen.add(flag);
-    if (flag === '--root' || flag === '--platform' || flag === '--scope') {
+    if (flag === '--apply') options.apply = true;
+    else if (flag === '--dry-run') options.dryRun = true;
+    else if (flag === '--no-agents') options.agents = false;
+    else if (flag === '--enable-hooks') continue;
+    else if (platforms.some(name => flag === '--' + name)) options.selected.push(flag.slice(2));
+    else if (['-u', '--platform', '--root', '--scope'].includes(flag)) {
       const value = args[++i];
-      if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
-      if (flag === '--platform' && !['claude', 'omp', 'codex'].includes(value)) throw new Error('--platform must be claude, omp, or codex');
-      if (flag === '--scope' && !['project', 'user'].includes(value)) throw new Error('--scope must be project or user');
-      options[flag.slice(2)] = value;
-    } else if (flag === '--help' || flag === '-h') options.help = true;
-    else throw new Error(`Unknown ${command} option: ${flag}`);
+      if (!value || value.startsWith('-')) throw new Error(t('缺少参数值', 'Missing value for') + ' ' + flag);
+      if (flag === '-u') options.developer = value;
+      if (flag === '--root') options.root = value;
+      if (flag === '--scope') resolveRoot('claude', value);
+      if (flag === '--platform') options.legacy = value.split(',');
+    } else throw new Error(t('未知选项', 'Unknown option') + ' ' + flag);
+  }
+  if (options.apply && options.dryRun) throw new Error(t('请选择其中一个参数', 'Choose only one') + ' · --apply / --dry-run');
+  if (options.legacy) {
+    if (options.selected.length || options.legacy.some(name => !platforms.includes(name)) || new Set(options.legacy).size !== options.legacy.length) {
+      throw new Error(t('请单独指定有效的平台列表', 'Specify a valid platform list separately') + ' · --platform claude,codex,omp,pi');
+    }
+    options.selected = options.legacy;
   }
   return options;
 }
 
-async function runVersionCommand(command, args) {
-  const options = parseVersionArgs(args, command);
-  if (options.help) {
-    console.log(`Usage: yhostack ${command} [--scope <project|user>] [--root <directory>] [--platform <claude|omp>]
-User scope requires --platform. version is offline; check compares with the latest stable GitHub release.`);
+const checkLabels = {
+  'no-release': '尚无稳定版', 'not-installed': '尚未安装', 'unknown-local-version': '本地版本未知',
+  'update-available': '可更新', ahead: '高于稳定版', current: '已是最新', 'different-source': '来源不同',
+};
+
+async function maintain(command, args) {
+  if (command !== 'update' && args.some(arg => ['--ref', '--apply', '--overwrite', '--dry-run'].includes(arg))) {
+    throw new Error(t('此选项仅适用于 update', 'This option requires update'));
+  }
+  const options = parseArgs(args);
+  if (command === 'update') {
+    const result = await updateProject(options);
+    console.log((result.applied ? t('已升级', 'Applied') : t('预览', 'Preview')) + ' · ' + result.platform + ' · ' + result.ref + ' @ ' + result.commit);
+    const actions = { add: t('新增', 'Add'), replace: t('更新', 'Update'), unchanged: t('保留', 'Keep'), conflicts: t('保留本地修改', 'Preserve local edit'), deleted: t('保留删除状态', 'Preserve deletion') };
+    for (const [key, label] of Object.entries(actions)) {
+      for (const file of result[key]) console.log(label + ' ' + file.destination);
+    }
+    if (result.backup) console.log(t('备份', 'Backup') + ' · ' + result.backup);
     return;
   }
-  const label = options.scope === 'user' ? 'User' : 'Project';
-  if (command === 'version') {
-    const local = installedVersion(options.root, options.platform, options.scope);
-    console.log(`CLI: v${version}`);
-    console.log(`${label}: ${local.version || 'unknown'}${local.ref && !local.version ? ` (${local.ref}${local.commit ? ` @ ${local.commit.slice(0, 7)}` : ''})` : ''}`);
-    console.log(`Platform: ${local.platform}`);
-    return;
-  }
-  const result = await checkProject(options);
-  console.log(`${label}: ${result.local.version || 'unknown'}${result.local.ref && !result.local.version ? ` (${result.local.ref}${result.local.commit ? ` @ ${result.local.commit.slice(0, 7)}` : ''})` : ''}`);
-  if (!result.latest) console.log('Latest stable: none published');
-  else console.log(`Latest stable: ${result.latest.version}`);
-  console.log(`Status: ${result.status}`);
-}
-
-function planInstall(rootArg, agents, platform, scope) {
-  let root = resolveRoot(platform, scope, rootArg);
-  if (scope === 'project') root = fs.realpathSync(root);
-  else {
-    // Check the user root itself, including any existing ancestors, before creating it.
-    let current = path.parse(root).root;
-    for (const part of path.relative(current, root).split(path.sep)) {
-      current = path.join(current, part);
-      const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-      if (stat?.isSymbolicLink()) throw new Error(`Refusing linked path: ${current}`);
-      if (stat && !stat.isDirectory()) throw new Error(`Expected directory: ${current}`);
-    }
-  }
-  const stat = fs.lstatSync(root, { throwIfNoEntry: false });
-  if (stat && !stat.isDirectory()) throw new Error(`Not an installation directory: ${root}`);
-  const manifestRelative = manifestPathFor(platform, scope);
-  assertPath(root, manifestRelative);
-  installedVersion(root, platform, scope); // Validate existing metadata before any asset can be written.
-  const manifestPath = path.join(root, ...manifestRelative.split('/'));
-  const previous = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : null;
-  const files = getAssets(agents, platform, scope).map(({ source, destination: relative }) => {
-    assertPath(root, relative);
-    const data = fs.readFileSync(path.join(__dirname, source));
-    const destination = path.join(root, ...relative.split('/'));
-    const exists = fs.existsSync(destination);
-    if (exists && !fs.readFileSync(destination).equals(data)) {
-      throw new Error(`Existing file differs: ${destination}\nNo files written. Compare and back up this file before replacing it; there is no force-overwrite option.`);
-    }
-    return { relative, destination, data, exists };
-  });
-  const manifest = previous || { version: 1, repository: 'yhoops/yhostack', ref: 'package', commit: version, files: {} };
-  manifest.files = { ...manifest.files, ...Object.fromEntries(files.map(file => [file.relative, sha256(file.data)])) };
-  const metadata = `${JSON.stringify(manifest, null, 2)}\n`;
-  return { root, platform, scope, files, manifestRelative, manifestPath, metadata };
-}
-
-function showPlan(plans, apply) {
-  for (const plan of plans) {
-    console.log(`yhostack ${version} | ${apply ? 'Install' : 'Preview'} | ${plan.platform} | ${plan.scope} | ${plan.root}`);
-    for (const file of plan.files) console.log(`${file.exists ? 'Keep' : 'Add '} ${file.relative}`);
-  }
-}
-
-function applyInstall(plans) {
-  // All selected roots, assets, and manifests have already been checked.
-  for (const plan of plans) {
-    for (const file of plan.files) {
-      if (file.exists) continue;
-      assertPath(plan.root, file.relative);
-      fs.mkdirSync(path.dirname(file.destination), { recursive: true });
-      fs.writeFileSync(file.destination, file.data, { flag: 'wx' });
-    }
-    assertPath(plan.root, plan.manifestRelative);
-    fs.mkdirSync(path.dirname(plan.manifestPath), { recursive: true });
-    if (!fs.existsSync(plan.manifestPath)) fs.writeFileSync(plan.manifestPath, plan.metadata, { flag: 'wx' });
-    else if (fs.readFileSync(plan.manifestPath, 'utf8') !== plan.metadata) fs.writeFileSync(plan.manifestPath, plan.metadata);
-    console.log(`Installed for ${plan.platform} (${plan.scope}) at ${plan.root}. Start a new session and invoke ${plan.platform === 'codex' ? '$yhostack' : '/yhostack'}.`);
-  }
-  console.log('Settings, root guidance, and task records were not changed.');
-}
-
-function parsePlatforms(value) {
-  const platforms = value?.split(',');
-  if (!platforms?.length || platforms.some(platform => !['claude', 'omp', 'codex'].includes(platform)) || new Set(platforms).size !== platforms.length) {
-    throw new Error('--platform must be claude, omp, or codex; comma-separated values select multiple platforms');
-  }
-  return platforms;
-}
-
-async function runInit(args) {
-  const options = { root: null, scope: null, platforms: null, apply: false, agents: true };
-  const seen = new Set();
-  for (let i = 0; i < args.length; i++) {
-    const flag = args[i];
-    if (seen.has(flag)) throw new Error(`Repeated option: ${flag}`);
-    seen.add(flag);
-    if (flag === '--apply') options.apply = true;
-    else if (flag === '--no-agents') options.agents = false;
-    else if (flag === '--platform') options.platforms = parsePlatforms(args[++i]);
-    else if (flag === '--scope') {
-      options.scope = args[++i];
-      if (!['project', 'user'].includes(options.scope)) throw new Error('--scope must be project or user');
-    } else if (flag === '--root') {
-      options.root = args[++i];
-      if (!options.root || options.root.startsWith('--')) throw new Error('--root requires a directory');
-    } else throw new Error(`Unknown option: ${flag}`);
-  }
-  const interactive = process.stdin.isTTY && process.stdout.isTTY && ((!options.scope && !options.root) || !options.platforms);
-  const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : null;
-  const abort = new AbortController();
-  if (rl) rl.once('close', () => abort.abort());
-  const choose = async (prompt, choices, fallback) => {
-    while (true) {
-      const answer = (await rl.question(prompt, { signal: abort.signal })).trim() || fallback;
-      if (choices.includes(answer)) return answer;
-      console.log(`Choose ${choices.join(', ')}.`);
-    }
-  };
-  try {
-    if (!options.scope && !options.root && rl) {
-      options.scope = (await choose('Install location / 安装范围: 1) Current project / 工作目录  2) Agent user root / Agent 根目录 [1]: ', ['1', '2'], '1')) === '1' ? 'project' : 'user';
-    }
-    options.scope ||= 'project';
-    if (!options.platforms && rl) {
-      const answer = await choose('Agent: 1) Claude Code  2) oh-my-pi (OMP)  3) Codex  4) All / 全部 [1]: ', ['1', '2', '3', '4'], '1');
-      const platforms = ['claude', 'omp', 'codex'];
-      options.platforms = answer === '4' ? platforms : [platforms[Number(answer) - 1]];
-    }
-    if (!options.platforms && options.scope === 'user') throw new Error('User scope requires --platform claude, omp, or codex.');
-    options.platforms ||= ['claude'];
-    if (options.scope === 'user' && options.root && options.platforms.length > 1) {
-      throw new Error('A user --root belongs to one Agent; select one --platform or omit --root to use both default Agent roots.');
-    }
-    const plans = options.platforms.map(platform => planInstall(options.root, options.agents, platform, options.scope));
-    if (plans.length > 1 && options.scope === 'user') {
-      const nested = (left, right) => {
-        const relative = path.relative(left, right);
-        return !relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
-      };
-      if (nested(plans[0].root, plans[1].root) || nested(plans[1].root, plans[0].root)) {
-        throw new Error('Selected Agent user roots overlap; choose separate roots. No files written.');
-      }
-    }
-    showPlan(plans, options.apply);
-    if (!options.apply && rl) options.apply = (await choose('Apply this plan? / 确认安装? [y/N]: ', ['y', 'Y', 'n', 'N'], 'N')).toLowerCase() === 'y';
-    if (!options.apply) {
-      console.log('No files written. Add --apply to install.');
-      return;
-    }
-    applyInstall(plans);
-  } catch (error) {
-    if (error.name === 'AbortError') throw new Error('Installation cancelled. No files written.');
-    throw error;
-  } finally {
-    rl?.close();
+  const root = resolveRoot(options.platform || 'claude', options.scope, options.root);
+  const selected = options.platform ? [options.platform] : installedPlatforms(root);
+  console.log('CLI: v' + version);
+  if (!selected.length) return console.log(t('项目尚未安装 yhostack', 'No project installation'));
+  const latest = command === 'check' ? await latestRelease() : undefined;
+  for (const platform of selected) {
+    const check = command === 'check' && await checkProject({ root, platform, latest });
+    const local = check ? check.local : installedVersion(root, platform);
+    console.log(t('平台', 'Platform') + ': ' + platform);
+    console.log(t('项目', 'Project') + ': ' + (local.version || local.ref || t('未知', 'unknown')));
+    if (check) console.log(t('最新稳定版', 'Latest stable') + ' · ' + (check.latest?.version || t('暂无', 'none')) + ' · ' + t(checkLabels[check.status], check.status));
   }
 }
 
 async function main(args) {
-  if (args[0] === 'update') return runUpdateCommand(args.slice(1));
-  if (args[0] === 'version' || args[0] === 'check') return runVersionCommand(args[0], args.slice(1));
-  if (args[0] === 'init' && args.length === 2 && ['--help', '-h'].includes(args[1])) {
-    console.log(`Usage: yhostack init [--scope <project|user>] [--platform <claude|omp|codex>] [--root <directory>] [--apply] [--no-agents]
+  const index = args.indexOf('--lang');
+  if (index >= 0) {
+    const lang = args[index + 1];
+    if (!['zh', 'en'].includes(lang) || args.lastIndexOf('--lang') !== index) throw new Error('请选择语言 / Choose a language · --lang zh|en');
+    locale.lang = lang;
+    args.splice(index, 2);
+  }
+  const command = args.shift();
+  if (!command || ['--help', '-h'].includes(command) || args.includes('-h') || args.includes('--help')) return help(command);
+  if (command === '--version') return console.log(version);
+  if (command === 'init') return runInit(parseInit(args), locale);
+  if (['version', 'check', 'update'].includes(command)) return maintain(command, args);
+  throw new Error(t('未知命令', 'Unknown command') + ' · yhostack --help');
+}
 
-Run yhostack init in a terminal to choose the install location and Agent, preview, and confirm.
---platform accepts claude, omp, codex, or a comma-separated combination. In scripts, user scope requires an explicit --platform.
-Project scope defaults to the current directory. User scope defaults to ~/.claude, ~/.omp/agent, or ~/.agents for Codex.
---root overrides the project's directory or a single Agent's user root.
-Preview only unless --apply is supplied or the interactive plan is confirmed.
-Existing different files and linked paths are refused.`);
-    return;
+function errorText(error) {
+  if (error.message.startsWith('--scope must')) {
+    return t('仅支持项目级安装。请在项目中重新运行 yhostack init -u NAME --codex，旧用户级文件可手动管理。', 'Only project scope is supported. Run yhostack init -u NAME --codex in the project. Manage old user files manually.');
   }
-  if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
-    console.log(`yhostack ${version}\nUsage: yhostack <init|version|check|update> [options]
-
-init installs yhostack into a project or Agent user root, with interactive selection in a terminal.
-version shows local package and installation versions.
-check compares the installation with the latest stable release.
-update applies the latest stable release; use --dry-run to preview.
-Use yhostack <command> --help for details.
-`);
-    return;
+  if (locale.lang === 'en') return error.message;
+  const system = { ENOENT: '找不到路径', EPERM: '权限不足', EACCES: '无法访问', ENOSPC: '磁盘空间不足', EEXIST: '路径已存在或安装正在进行' };
+  if (system[error.code]) return system[error.code] + ' · ' + error.path;
+  const messages = {
+    'Refusing linked path': '路径含符号链接', 'Expected directory': '需要目录', 'Expected regular file': '需要普通文件',
+    'Invalid host configuration': '宿主配置无效', 'Cannot read': '无法读取', 'Unsupported or invalid': '格式不受支持或无效',
+    'Invalid file entry in': '清单中包含无效文件', 'Changed during preview': '预览期间文件已发生变化',
+    'Invalid project path': '项目路径无效', 'Conflicting assets': '安装文件冲突', 'Platform is not installed': '尚未安装该平台',
+    'Invalid GitHub ref': 'GitHub 分支或标签无效', 'Repeated option': '选项重复', 'Unknown update option': '未知选项',
+    'No stable GitHub release is published yet. Specify --ref to update from a branch or tag.': 'GitHub 暂无稳定版，请使用 --ref 指定分支或标签。',
+    'No yhostack installation manifest found. Run yhostack init first.': '找不到项目安装清单，请先运行 yhostack init。',
+    'Choose either --apply or --dry-run, not both.': '请在 --apply 和 --dry-run 中选择一项。',
+    '--platform must be claude, omp, codex, or pi': '--platform 可选 claude、omp、codex 或 pi',
+    'fetch failed': '网络请求失败',
+  };
+  for (const [message, translated] of Object.entries(messages)) {
+    if (error.message.startsWith(message)) return translated + error.message.slice(message.length);
   }
-  if (args.length === 1 && args[0] === '--version') {
-    console.log(version);
-    return;
-  }
-  if (args[0] !== 'init') throw new Error('Unknown command. Use yhostack --help.');
-  return runInit(args.slice(1));
+  return error.message.replace('requires a value', '需要参数值').replace('Rollback incomplete', '以下文件未能恢复');
 }
 
 main(process.argv.slice(2)).catch(error => {
-  console.error(`yhostack: ${error.message}`);
+  if (error instanceof Cancelled) {
+    console.log(t('已取消安装。', 'Installation cancelled.'));
+    process.exitCode = 130;
+    return;
+  }
+  console.error(t('yhostack 操作失败 · ', 'yhostack: ') + errorText(error));
   process.exitCode = 1;
 });

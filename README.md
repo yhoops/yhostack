@@ -27,114 +27,45 @@ $yhostack 我想做一个整理阅读笔记的工具。
 
 ## 快速开始
 
-需要支持 Agent Skills 的 AI 编程环境。安装器支持 Claude Code、oh-my-pi（OMP）和 Codex，使用 **Node.js 22+ 和 npm**；Python 3 只用于可选的任务与上下文辅助工具。Magpie 的 Library 可管理这些兼容技能并分发给 Codex。
-
-### 1. 准备本地命令
-
-不需要先克隆仓库；可直接从 GitHub 仓库默认分支安装：
+准备 Node.js 22+、npm、Git 和 Python 3。全局安装 CLI 后，在每个项目根目录运行 `yhostack init`，一次配置技能、任务、个人工作区和原生 Hook。
 
 ```sh
 npm install -g git+https://github.com/yhoops/yhostack.git
-```
-
-此命令跟随默认分支；需要固定版本时，可将 URL 末尾替换为对应的 release tag（例如 `#vX.Y.Z`）。也可在包含本地 `yhostack` 文件夹的上一级目录安装：
-
-```sh
-npm install -g ./yhostack
-```
-
-不想全局安装，可用 `node ./yhostack/cli.cjs` 替代下文的 `yhostack`，并从该上一级目录执行。
-
-### 2. 选择安装位置和 Agent
-
-在终端运行：
-
-```sh
+cd my-project
 yhostack init
 ```
 
-依次选择**当前工作目录（项目级）**或 **Agent 根目录（用户级，跨项目）**，再选择 **Claude Code、oh-my-pi（OMP）、Codex 或全部**。安装器展示每个目标目录和文件列表，确认后才写入；拒绝确认或取消不会写文件。
+默认简体中文。按 Enter 继续或选择 English，用 `--lang zh` 或 `--lang en` 指定本次语言。开发者名称优先显示项目已有身份或 Git 用户名，支持中文。向导预选已检测的平台，用 ↑↓ 移动、空格切换、A 全选、I 反选、Enter 确认，Ctrl+C 取消。
 
-也可以直接传参数。项目目录必须已存在；用户级目录可以由安装器创建。参数命令默认只预览，加 `--apply` 才安装。
-
-#### Agent 根目录（跨项目）
+选择下列任一命令。单独指定 `-u` 进入平台选择，指定开发者和平台后直接安装，用 `--dry-run` 预览。
 
 ```sh
-yhostack init --scope user --platform claude,omp
-yhostack init --scope user --platform claude,omp --apply
+yhostack init --lang en
+yhostack init -u your-name
+yhostack init -u your-name --claude
+yhostack init -u your-name --codex
+yhostack init -u your-name --omp
+yhostack init -u your-name --pi
+yhostack init -u your-name --codex --pi --dry-run
+yhostack init -u your-name --claude --codex --omp --pi
 ```
 
-只装一个 Agent 时，将 `claude,omp` 换成 `claude` 或 `omp`。非交互式用户级安装必须明确指定 Agent。
+脚本使用 `-u NAME` 和至少一个平台开关。`--root DIR` 指向已有项目目录，`--no-agents` 跳过助手角色。旧式 `--platform claude,omp` 默认预览，加 `--apply` 执行，缺少姓名时依次使用项目身份、Git 用户名或 `developer`。兼容 `--scope project` 和 `--enable-hooks`。旧用户级安装由原使用者手动管理，新版拒绝 `--scope user`。
 
-- Claude Code 默认安装到 [`~/.claude/`](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope)，遵循 `CLAUDE_CONFIG_DIR`。
-- OMP 默认安装到 [`~/.omp/agent/`](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md)，遵循 `PI_CONFIG_DIR`、默认配置下的 `PI_CODING_AGENT_DIR` 和 `OMP_PROFILE`（兼容 `PI_PROFILE`）。
-- Codex 默认安装到 `~/.agents/skills/`；项目级技能安装到 `.agents/skills/`，无需生成或覆盖项目 `AGENTS.md`。Codex 中用 `$yhostack` 调用总协调，用 `$yhostack-init` 等名称显式选择专项技能。
-- `--scope user --platform omp --root "C:/agent-config"` 将技能、命令和角色直接写到指定 Agent 根目录，不再嵌套 `.omp/`。自定义 `--root` 每次只能选择一个 Agent；安装器不会修改 Agent 配置来启用这个自定义目录。
+### 启动与会话恢复
 
-#### Claude Code
+信任项目后，从项目根目录开启新会话。Codex 还需要在 `/hooks` 或设置中审核并信任 Hook。安装完成表示已登记，实际加载由宿主的信任设置决定。
 
-```sh
-yhostack init --root "C:/projects/my-app"
-yhostack init --root "C:/projects/my-app" --apply
-```
+| 平台 | 调用 | 项目路径 | 触发方式 |
+| --- | --- | --- | --- |
+| Claude Code | `/yhostack` | `.claude/settings.json`, `.claude/skills/` | `SessionStart` |
+| Codex | `$yhostack` | `.codex/hooks.json`, `.agents/skills/` | `SessionStart` |
+| Oh My Pi | `/yhostack` | `.omp/extensions/`, `.omp/skills/` | `before_agent_start` |
+| Pi | `/yhostack` | `.pi/extensions/`, `.agents/skills/` | `before_agent_start` |
 
-技能与可选助手角色安装到项目的 `.claude/`。`--scope project` 可显式指定项目级；省略 `--root` 则使用当前工作目录。
+`.yhostack/.developer` 保存当前工作副本身份，由项目内的 Git 忽略规则排除。用 `yhostack init -u other-name --codex` 切换身份，按实际情况替换平台开关。`.yhostack/workspace/<name>/` 下的 `current-task` 和 `journal.md` 分别保存个人任务引用和工作日志。团队共享任务、决策记录、验收证据和归档。
 
-#### oh-my-pi
-
-
-```sh
-yhostack init --platform omp --root "C:/projects/my-app"
-yhostack init --platform omp --root "C:/projects/my-app" --apply
-```
-
-技能、命令、可选代理和辅助工具安装到项目的 `.omp/`。可在目标项目中用 `omp skill list` 检查技能发现结果。
-
-#### Codex 与 Magpie
-
-Codex 可直接发现项目的 `.agents/skills/`，用户级默认技能目录为 `~/.agents/skills/`。先预览，再应用：
-
-```sh
-yhostack init --platform codex --root "C:/projects/my-app"
-yhostack init --platform codex --root "C:/projects/my-app" --apply
-yhostack init --scope user --platform codex
-yhostack init --scope user --platform codex --apply
-```
-
-Codex 使用 `$yhostack` 和 `$yhostack-<name>` 的技能调用语法，并通过自身的子代理能力并行工作；安装器不写 Codex 设置、项目 `AGENTS.md` 或自定义角色文件。更新、版本查询使用同样的 `--platform codex`。
-
-Magpie 不是独立 Agent 平台，而是可把技能交给 Codex 的管理器。最稳妥的用户级路径是先安装到 Codex 的共享技能目录，再交给 Magpie 接管：
-
-```sh
-yhostack init --scope user --platform codex --apply
-magpie library skill hand-over yhostack yhostack-discover yhostack-prototype yhostack-verify yhostack-init yhostack-task yhostack-knowledge yhostack-architecture yhostack-skill-discovery yhostack-check-health grilling to-spec to-tickets improve-codebase-architecture reframe sharpen create-verification-skill tdd correct no-prose
-```
-
-要一次装齐所有技能和配套文件，请使用上面的 `yhostack init`。若由 Magpie 单独同步技能，请选择上述 20 个目录，并保留 `skills/poteto-mode/playbooks/eval.md`，这是 `no-prose` 引用的评测指南。避免让 Magpie 与安装器同时更新同一批目录。参见 [Magpie Library 文档](https://usemagpie.ai/docs/library) 与 [Codex Skills 文档](https://developers.openai.com/codex/build-skills)。
-
-#### Pi
-
-Pi 使用原生包安装，不需要先安装上面的本地命令。在目标项目目录运行，路径指向本仓库的本地副本：
-
-```sh
-pi install "C:/path/to/yhostack" --local --approve
-```
-
-也可以安装已推送到 GitHub 的版本：
-
-```sh
-pi install git:github.com/yhoops/yhostack@main --local --approve
-```
-
-`--local` 将包登记在当前项目的 `.pi/settings.json`；项目获准加载后提供命令和技能。已有 Pi 1.8.0 验证记录。
-
-### 3. 开始第一个任务
-
-安装后，在目标项目开启新会话并调用技能：Codex 使用 `$yhostack`，支持斜杠命令的环境使用 `/yhostack`。无需先记住专项技能名称。
-
-**一次安装包含 20 个技能**，包括总入口、九个 yhostack 专项技能和十个独立上游技能。安装器同时分发配套资料、许可、来源清单和辅助工具。Claude Code 和 OMP 另含三个可选助手角色，`--no-agents` 可跳过角色。
-
-项目级和用户级安装都保留设置、根目录指导文件和任务数据。相同文件保留，内容不同的同名文件（如已有的 `tdd/SKILL.md`）、无效安装清单或链接路径会使安装停止。多目标安装会先预检所有目标。升级请用更新命令。磁盘或权限错误仍可能留下部分文件，安装时不要并发修改目标目录。
+`task new` 自动选中新任务，`task switch --slug <slug>` 切换到已有任务。Hook 优先读取个人当前任务、进度和下一步，引用失效时列出活动任务。Claude Code 和 Codex 在启动、恢复及压缩后刷新，OMP 和 Pi 在下一次用户提交时刷新。
 
 ## 工作方式
 
@@ -170,47 +101,17 @@ yhostack-check-health 不属于 `/yhostack` 的任务路由；只有你直接调
 
 ## 更新与维护
 
-<details>
-<summary><strong>更新 Claude Code / OMP / Codex 项目级或用户级文件</strong></summary>
-
-先查看本地 CLI 和项目安装版本，再检查 GitHub 最新稳定版：
+`version` 离线查看版本，`check` 对比 GitHub 最新稳定版。默认管理项目全部已安装平台，用 `--platform pi` 等参数指定单个平台。Codex 与 Pi 共用的技能会同步更新。
 
 ```sh
-yhostack version --root "C:/projects/my-app"
-yhostack check --root "C:/projects/my-app"
+yhostack version
+yhostack check
+yhostack update --dry-run
+yhostack update
+yhostack update --platform pi --ref main --dry-run
 ```
 
-省略 `--root` 则使用当前目录；Claude Code、OMP 与 Codex 安装都能自动识别，如项目同时存在多个安装则用 `--platform claude`、`--platform omp` 或 `--platform codex` 指定。`version` 不联网；`check` 查询 GitHub 最新正式 Release（`vMAJOR.MINOR.PATCH`），没有发布或网络失败时不会假报最新。Pi 包不写入这些安装清单，版本查询由 Pi 自身包管理；使用 `pi update` 更新。
-
-`update` 默认直接将目标项目中的技能、命令和辅助文件更新到最新稳定 Release；不会更新全局安装的 CLI。本地 CLI 需要通过原安装渠道独立升级。Updater 只知道它自身版本包含的资源；旧 CLI 不可能自动安装未来才新增的技能。当前 CLI 会按当前资源清单补齐旧安装缺失的技能。稳定版本使用 `vMAJOR.MINOR.PATCH` tag，并发布对应的 GitHub Release。先用 `--dry-run` 预览；确认后再执行更新：
-
-```sh
-yhostack update --root "C:/projects/my-app" --dry-run
-yhostack update --root "C:/projects/my-app"
-```
-
-OMP 项目命令加 `--platform omp`。用户级安装使用相同范围和一个明确的 Agent；例如：
-
-```sh
-yhostack version --scope user --platform omp
-yhostack check --scope user --platform omp
-yhostack update --scope user --platform omp --dry-run
-yhostack update --scope user --platform omp
-```
-
-自定义 Agent 根目录时继续传相同的 `--root`。各 Agent 分别查询和更新，不把用户级安装写回项目目录。没有稳定 Release 时，默认更新会停止；可用 `--ref <branch-or-tag>` 明确选择开发分支或指定标签。Pi 包仍由 Pi 自己管理，使用 `pi update`。
-
-本地修改默认保留；只有明确要替换时才加 `--overwrite`，替换前备份到：
-
-- Claude Code：`.claude/skills/yhostack/.update-backups/`
-- OMP：`.omp/.update-backups/`
-- Codex：`.agents/skills/yhostack/.update-backups/`
-
-用户级备份使用相同相对布局，直接位于选中的 Agent 根目录下（Claude Code 与 Codex 的 `skills/yhostack/.update-backups/`、OMP 的 `.update-backups/`）。
-
-旧安装没有哈希记录时，差异保守地视为本地修改。更新不改项目设置、根指导或任务数据。
-
-</details>
+没有稳定版时用 `--ref` 指定分支或标签。更新默认保留本地修改，`--overwrite` 允许覆盖。替换前备份到项目内的 `.update-backups/`，实际位置见命令输出。旧项目先升级 CLI 和项目资产，再执行 `init -u NAME` 选择平台以补齐工作区和注册 Hook。
 
 <details>
 <summary><strong>使用任务记录与上下文工具</strong></summary>
@@ -240,11 +141,11 @@ python ./yhostack/tools/yhostack.py --root <项目路径> config set --max-concu
 
 Agent 可将独立的本地检查整理成一次 `python ./yhostack/tools/yhostack.py --root <项目路径> checks --job '{"name":"unit","command":["npm","test"]}'` 调用。可重复传入 `--job`，加 `--task <slug>` 会把每项结果写入该任务日志，供 `check:` 验收标准使用。辅助器用配置上限运行子进程、报告每项结果；命令以参数数组执行，不经 shell，工作目录必须留在项目内，单个进程超时为 30 分钟。该上限只用于本地检查；子代理并发由宿主控制，共享写入由协调器串行安排。
 
-`init` 只预览，加 `--apply` 才创建最小配置和任务目录，不生成根指导文件。`context` 显式查找目标路径适用的项目指导和规则，不是自动上下文钩子。已有任务系统时沿用它，不另建平行记录。归档前每项已勾选验收标准必须记录一种实际核验方式：`observed:` 用于人工/界面验收，填写你实际观察到的结果；`check:` 绑定同一任务最近一次通过的 `checks --task` 命令。`check` 只判断进程退出码，断言必须写在测试/命令本身；人工观察由人判断。工具不把文件存在或 URL 格式伪装成内容证明。
+Python 辅助工具单独运行 `init` 时只预览，加 `--apply` 才创建最小配置和任务目录，不生成根指导文件。`context` 显式查找目标路径适用的项目指导和规则，不是自动上下文钩子。已有任务系统时沿用它，不另建平行记录。归档前每项已勾选验收标准必须记录一种实际核验方式：`observed:` 用于人工/界面验收，填写你实际观察到的结果；`check:` 绑定同一任务最近一次通过的 `checks --task` 命令。`check` 只判断进程退出码，断言必须写在测试/命令本身；人工观察由人判断。工具不把文件存在或 URL 格式伪装成内容证明。
 
 多步骤、目标较多或可能跨会话的工作默认建立一个任务文件；新任务同时创建追加式 `<slug>.decisions.tsv`。在关键决策、可验收切片完成、方案改变、阻塞、暂停和最终验证时记录决定、原因、证据指针与结果，不记流水账。任务文件保存当前状态；日志只保留后续无法从最终代码还原的过程。建议由协调器在每次工作的关键节点调用 `task log`，而不是等工作结束后补日志。
 
-安装后的工具位置：Claude Code 为 `.claude/skills/yhostack/tools/yhostack.py`，OMP 为 `.omp/yhostack/tools/yhostack.py`，Codex 为 `.agents/skills/yhostack/tools/yhostack.py`。
+安装后的工具位置：Claude Code 为 `.claude/skills/yhostack/tools/yhostack.py`，OMP 为 `.omp/yhostack/tools/yhostack.py`，Codex 和 Pi 为 `.agents/skills/yhostack/tools/yhostack.py`。
 
 </details>
 
@@ -275,7 +176,7 @@ yhostack 是一套持续通过真实项目改进的个人工程工作流，不�
 
 - **pstack：** 任务路由、根因修复、大胆假设配合实测、恢复前核验。不复制 Cursor 专属模型路由、Slack 自动化或大型模式体系。
 - **Matt Pocock 的 skills：** 需求追问、视觉原型、行为级验证、完整功能切片和架构改进。不强制安装团队工单系统或复制 PR 仪式。
-- **Trellis：** 上下文连续性、按修改路径选择指导、知识归属与任务归档。不引入整套运行时和自动钩子。
+- **Trellis：** 上下文连续性、按修改路径选择指导、知识归属与任务归档。原生会话注入参考 [mini-trellis](https://github.com/Tiger-zzZ/mini-trellis)。
 - **[beautify-github-readme](https://github.com/oil-oil/beautify-github-readme)：** 内容层级、项目自身视觉语言与渲染检查。不打包原技能、素材脚本或推广流程。
 
 文档是通往权威知识的地图，不是代码库的复印件。可由架构、类型、测试、Lint 或 CI 强制的约束优先交给工具；其余知识放回所属领域，总入口不承载项目百科。更完整的维护原则见 [knowledge](skills/yhostack-knowledge/SKILL.md)。

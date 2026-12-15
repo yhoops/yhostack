@@ -34,7 +34,7 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yhostack install '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const run = (...args) => spawnSync(process.execPath,
-    [path.join(source, 'cli.cjs'), 'init', '--root', root, ...args], { encoding: 'utf8' });
+    [path.join(source, 'cli.cjs'), 'init', '--root', root, '--lang', 'en', ...(args.includes('--platform') ? [] : ['-u', 'tester', '--claude']), ...args], { encoding: 'utf8' });
   return { root, run };
 }
 
@@ -44,53 +44,20 @@ function isolatedUserRun(root, ...args) {
     env: {
       ...process.env,
       CLAUDE_CONFIG_DIR: path.join(root, 'Claude user'),
+      CODEX_HOME: path.join(root, 'Codex user'),
       PI_CONFIG_DIR: path.join(root, 'OMP user'),
       PI_CODING_AGENT_DIR: '', OMP_PROFILE: '', PI_PROFILE: '',
     },
   });
 }
 
-for (const platform of ['claude', 'omp', 'codex']) {
-  test(`user scope ${platform} previews without creating directories and installs at the Agent root`, t => {
-    const { root } = fixture(t);
-    const target = path.join(root, 'new user root');
-    const args = ['init', '--scope', 'user', '--platform', platform, '--root', target];
-    let result = isolatedUserRun(root, ...args);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Preview/);
-    assert.equal(fs.existsSync(target), false);
-    result = isolatedUserRun(root, ...args, '--apply');
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /\| Install \|/);
-    assertBundledSkills(path.join(target, 'skills'));
-    for (const asset of getAssets(true, platform, 'user')) {
-      assert.deepEqual(fs.readFileSync(path.join(target, asset.destination)), fs.readFileSync(path.join(source, asset.source)));
-    }
-    assert.equal(fs.existsSync(path.join(target, `.${platform === 'claude' ? 'claude' : platform === 'omp' ? 'omp' : 'agents'}`)), false);
-    const manifest = JSON.parse(fs.readFileSync(path.join(target, manifestPathFor(platform, 'user')), 'utf8'));
-    for (const asset of getAssets(true, platform, 'user')) {
-      assert.equal(manifest.files[asset.destination], sha256(fs.readFileSync(path.join(target, asset.destination))));
-    }
-    assert.equal(installedVersion(target, platform, 'user').version, `v${require('../package.json').version}`);
-    const repeated = isolatedUserRun(root, ...args, '--apply');
-    assert.equal(repeated.status, 0, repeated.stderr);
-    assert.doesNotMatch(repeated.stdout, /^Add /m);
-  });
-}
-
-test('user scope selects both default Agent roots and leaves the working directory unconfigured', t => {
+test('all entry points reject user scope before writing', t => {
   const { root } = fixture(t);
-  const result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'claude,omp', '--apply');
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(path.join(root, 'Claude user/skills/yhostack/SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/skills/yhostack/SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/commands/yhostack.md')), true);
-  assert.equal(fs.existsSync(path.join(root, '.claude')), false);
-  assert.equal(fs.existsSync(path.join(root, '.omp')), false);
-  for (const platform of ['claude', 'omp']) {
-    const version = isolatedUserRun(root, 'version', '--scope', 'user', '--platform', platform);
-    assert.equal(version.status, 0, version.stderr);
-    assert.match(version.stdout, new RegExp(`User: v${require('../package.json').version.replaceAll('.', '\\.')}`));
+  for (const command of ['init', 'check', 'version', 'update']) {
+    const result = isolatedUserRun(root, command, '--scope', 'user', '--platform', 'omp');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /仅支持项目级/);
+    assert.deepEqual(fs.readdirSync(root), []);
   }
 });
 
@@ -120,33 +87,15 @@ test('Codex project installation creates discoverable skills and uses the native
 
 test('a conflict in the second selected Agent prevents writes to the first', t => {
   const { root } = fixture(t);
-  const conflict = path.join(root, 'OMP user/agent/agents/yhostack-reviewer.md');
+  const conflict = path.join(root, '.omp/agents/yhostack-reviewer.md');
   fs.mkdirSync(path.dirname(conflict), { recursive: true });
   fs.writeFileSync(conflict, 'user content');
-  const result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'claude,omp', '--apply');
+  const result = isolatedUserRun(root, 'init', '-u', 'test', '--claude', '--omp', '--lang', 'en');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Existing file differs/);
-  assert.equal(fs.existsSync(path.join(root, 'Claude user')), false);
-  assert.equal(fs.existsSync(path.join(root, 'OMP user/agent/skills')), false);
+  assert.equal(fs.existsSync(path.join(root, '.claude')), false);
+  assert.equal(fs.existsSync(path.join(root, '.omp/skills')), false);
   assert.equal(fs.readFileSync(conflict, 'utf8'), 'user content');
-});
-
-test('user scope refuses linked roots and blocked manifests before writing', t => {
-  const { root } = fixture(t);
-  const outside = path.join(root, 'outside');
-  const linked = path.join(root, 'linked');
-  fs.mkdirSync(outside);
-  fs.symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
-  let result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'omp', '--root', linked, '--apply');
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Refusing linked path/);
-  assert.deepEqual(fs.readdirSync(outside), []);
-  const target = path.join(root, 'blocked');
-  fs.mkdirSync(path.join(target, '.yhostack-install.json'), { recursive: true });
-  result = isolatedUserRun(root, 'init', '--scope', 'user', '--platform', 'omp', '--root', target, '--apply');
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Expected regular file/);
-  assert.deepEqual(fs.readdirSync(target), ['.yhostack-install.json']);
 });
 
 test('invalid scope and ambiguous user targets do not write files', t => {
@@ -162,35 +111,122 @@ test('invalid scope and ambiguous user targets do not write files', t => {
   }
 });
 
-test('adding optional roles to a user install updates their managed hashes', t => {
+test('adding optional roles to a project install updates their managed hashes', t => {
   const { root } = fixture(t);
-  const args = ['init', '--scope', 'user', '--platform', 'omp', '--apply'];
+  const args = ['init', '--scope', 'project', '--platform', 'omp', '--apply'];
   assert.equal(isolatedUserRun(root, ...args, '--no-agents').status, 0);
-  const target = path.join(root, 'OMP user/agent');
+  const target = path.join(root, '.omp');
   assert.equal(fs.existsSync(path.join(target, 'agents')), false);
   const result = isolatedUserRun(root, ...args);
   assert.equal(result.status, 0, result.stderr);
   const manifest = JSON.parse(fs.readFileSync(path.join(target, '.yhostack-install.json'), 'utf8'));
-  assert.equal(manifest.files['agents/yhostack-reviewer.md'], sha256(fs.readFileSync(path.join(target, 'agents/yhostack-reviewer.md'))));
+  assert.equal(manifest.files['.omp/agents/yhostack-reviewer.md'], sha256(fs.readFileSync(path.join(target, 'agents/yhostack-reviewer.md'))));
 });
 
-test('user roots honor OMP default overrides and named profile precedence', t => {
+function sessionStart(command, cwd, source = 'startup') {
+  const result = spawnSync(command, {
+    cwd, shell: true, encoding: 'utf8', timeout: 5000,
+    input: JSON.stringify({ cwd, source, hook_event_name: 'SessionStart' }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  if (!result.stdout.trim()) return '';
+  const { hookSpecificOutput } = JSON.parse(result.stdout);
+  assert.equal(hookSpecificOutput.hookEventName, 'SessionStart');
+  return hookSpecificOutput.additionalContext;
+}
+
+for (const platform of ['claude', 'codex']) {
+  test(platform + ' merges project hooks once and handles session lifecycle events', t => {
+    const { root, run } = fixture(t);
+    const settings = platform === 'claude' ? 'settings.json' : 'hooks.json';
+    const nested = path.join(root, 'src');
+    fs.mkdirSync(nested);
+    const file = path.join(root, '.' + platform, settings);
+    const other = { matcher: 'startup', hooks: [{ type: 'command', command: 'another-tool' }] };
+    const original = JSON.stringify({ description: 'keep', hooks: { SessionStart: [other], Stop: [other] } });
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, original);
+    assert.ok(run('--platform', platform).stdout.includes(file));
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    for (let i = 0; i < 2; i++) {
+      const result = run('--platform', platform, '--apply');
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const merged = JSON.parse(fs.readFileSync(file));
+    assert.equal(merged.description, 'keep');
+    assert.deepEqual(merged.hooks.Stop, [other]);
+    assert.equal(merged.hooks.SessionStart.length, 2);
+    assert.deepEqual(merged.hooks.SessionStart[0], other);
+    const group = merged.hooks.SessionStart[1];
+    for (const event of ['startup', 'resume', 'compact']) {
+      assert.match(event, new RegExp(group.matcher));
+      assert.match(sessionStart(group.hooks[0].command, nested, event), /project context/);
+    }
+    fs.writeFileSync(path.join(nested, '.git'), 'gitdir: elsewhere');
+    assert.equal(sessionStart(group.hooks[0].command, nested), '');
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, manifestPathFor(platform))));
+    assert.equal(manifest.files['.' + platform + '/' + settings], undefined);
+  });
+}
+
+test('invalid shared hook settings stop the entire install during preflight', t => {
+  const { root, run } = fixture(t);
+  fs.mkdirSync(path.join(root, '.codex'));
+  const file = path.join(root, '.codex/hooks.json');
+  for (const data of ['{', 'null', '{"hooks":[]}', '{"hooks":{"SessionStart":[{}]}}']) {
+    fs.writeFileSync(file, data);
+    const result = run('--platform', 'claude,omp,codex', '--apply');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Invalid host configuration/);
+    assert.deepEqual(fs.readdirSync(root), ['.codex']);
+    assert.equal(fs.readFileSync(file, 'utf8'), data);
+  }
+});
+
+test('session summary previews active tasks, scoped guidance and original paths within a fixed budget', t => {
+  const { sessionContext } = require('./session-context.cjs');
   const { root } = fixture(t);
-  const args = [path.join(source, 'cli.cjs'), 'init', '--scope', 'user', '--platform', 'omp', '--apply'];
-  const env = { ...process.env, PI_CONFIG_DIR: path.join(root, 'config'), PI_CODING_AGENT_DIR: path.join(root, 'override'), OMP_PROFILE: '', PI_PROFILE: 'legacy' };
-  let result = spawnSync(process.execPath, args, { env, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(path.join(root, 'override/skills/yhostack/SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(root, 'config')), false);
-  result = spawnSync(process.execPath, args, { env: { ...env, OMP_PROFILE: 'work' }, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(path.join(root, 'config/profiles/work/agent/skills/yhostack/SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(root, 'config/agent')), false);
+  const tasks = path.join(root, 'work');
+  fs.mkdirSync(tasks);
+  fs.mkdirSync(path.join(root, '.yhostack'));
+  const config = path.join(root, '.yhostack/config.json');
+  fs.writeFileSync(config, '{');
+  assert.equal(sessionContext(root), '');
+  fs.writeFileSync(config, JSON.stringify({ version: 1, tasks_dir: 'work', contexts: [
+    null, { name: 'app', paths: ['src/**'], guides: ['Guide.md', 'gone.md'] },
+  ] }));
+  fs.writeFileSync(path.join(root, 'Guide.md'), 'Do not inline this file');
+  const task = slug => ['---', 'id: ' + slug, 'status: active', '---', '', '# 中文 ' + slug,
+    '## Current progress', 'Working', '## Verification evidence', 'do not inject', '## Next action', 'Review'].join('\r\n');
+  fs.writeFileSync(path.join(tasks, 'bad.md'), 'invalid');
+  fs.writeFileSync(path.join(tasks, 'old.md'), task('old').replace('active', 'archived'));
+  fs.mkdirSync(path.join(tasks, 'archive'));
+  fs.writeFileSync(path.join(tasks, 'archive/hidden.md'), task('hidden'));
+  const empty = sessionContext(root);
+  assert.match(empty, /src\/\*\* → Guide.md/);
+  assert.doesNotMatch(empty, /Do not inline|gone.md|中文/);
+  fs.writeFileSync(path.join(tasks, 'alpha.md'), task('alpha'));
+  const single = sessionContext(root);
+  assert.match(single, /work\/alpha.md — 中文 alpha\n  Progress: Working\n  Next: Review/);
+  assert.doesNotMatch(single, /do not inject/);
+  for (const slug of ['beta', 'gamma', 'delta', 'epsilon']) {
+    fs.writeFileSync(path.join(tasks, slug + '.md'), task(slug) + 'x'.repeat(3000));
+  }
+  const multiple = sessionContext(root);
+  assert.match(multiple, /中文 beta/);
+  assert.equal(multiple.match(/中文/g).length, 4);
+  assert.match(multiple, /task list/);
+  assert.ok(multiple.length <= 4200);
+  const outside = fixture(t).root;
+  fs.writeFileSync(path.join(outside, 'external.md'), task('external'));
+  fs.symlinkSync(outside, path.join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  fs.writeFileSync(config, JSON.stringify({ version: 1, tasks_dir: 'link' }));
+  assert.doesNotMatch(sessionContext(root), /external/);
 });
 
 test('preview is read-only', t => {
   const { root, run } = fixture(t);
-  const result = run();
+  const result = run('--dry-run');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Preview/);
   assert.deepEqual(fs.readdirSync(root), []);
@@ -216,8 +252,9 @@ test('installs exact assets, supports spaces, preserves user files and repeats s
   assert.equal(fs.readFileSync(path.join(root, '.claude/skills/yhostack/tools/yhostack.py'), 'utf8'),
     fs.readFileSync(path.join(source, 'tools/yhostack.py'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), 'custom');
-  assert.equal(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8'), '{}');
-  assert.equal(fs.existsSync(path.join(root, '.yhostack')), false);
+  const settings = JSON.parse(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8'));
+  assert.equal(settings.hooks.SessionStart.length, 1);
+  assert.equal(fs.existsSync(path.join(root, '.yhostack/config.json')), true);
   result = run('--apply');
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /^Add /m);
@@ -286,7 +323,7 @@ test('installs native oh-my-pi skills, command, restricted agents, and a manifes
 test('init help describes platform selection and invalid platform does not write files', t => {
   const { root, run } = fixture(t);
   const help = spawnSync(process.execPath, [path.join(source, 'cli.cjs'), 'init', '--help'], { encoding: 'utf8' });
-  assert.match(help.stdout, /--platform <claude\|omp\|codex>/);
+  assert.match(help.stdout, /--platform <claude\|omp\|codex\|pi>/);
   assert.equal(run('--platform', 'unknown', '--apply').status, 1);
   assert.deepEqual(fs.readdirSync(root), []);
 });
@@ -380,8 +417,8 @@ test('packed npm package installs a working command with all bundled assets', t 
   fs.mkdirSync(target);
   const command = process.platform === 'win32'
     ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c',
-      `""${path.join(prefix, 'yhostack.cmd')}" init --root "${target}" --apply"`], { encoding: 'utf8', windowsVerbatimArguments: true })
-    : spawnSync(path.join(prefix, 'bin/yhostack'), ['init', '--root', target, '--apply'], { encoding: 'utf8' });
+      `""${path.join(prefix, 'yhostack.cmd')}" init --root "${target}" -u demo --claude --codex --pi --omp"`], { encoding: 'utf8', windowsVerbatimArguments: true })
+    : spawnSync(path.join(prefix, 'bin/yhostack'), ['init', '--root', target, '-u', 'demo', '--claude', '--codex', '--pi', '--omp'], { encoding: 'utf8' });
   assert.equal(command.status, 0, `${command.stdout}\n${command.stderr}`);
   assertBundledSkills(path.join(target, '.claude/skills'));
   assert.equal(fs.readdirSync(path.join(target, '.claude/agents')).length, 3);
@@ -389,7 +426,7 @@ test('packed npm package installs a working command with all bundled assets', t 
     fs.readFileSync(path.join(source, 'skills/yhostack/references/readme.md'), 'utf8'));
 });
 
-test('Pi installs the project package and exposes both the yhostack command and skill', t => {
+test('Pi loads the project extension and discovers each shared skill once', t => {
   const { root } = fixture(t);
   let piCommand = 'pi';
   let piPrefix = [];
@@ -407,12 +444,8 @@ test('Pi installs the project package and exposes both the yhostack command and 
   const pi = (args, input) => spawnSync(piCommand, [...piPrefix, ...args], {
     cwd: root, input, encoding: 'utf8', timeout: 30000,
   });
-  const installed = pi(['install', source, '--local', '--approve']);
-  assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
-  const settingsPath = path.join(root, '.pi/settings.json');
-  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  assert.equal(path.resolve(path.dirname(settingsPath), settings.packages[0]), source);
-
+  const installed = isolatedUserRun(root, 'init', '-u', 'pi-test', '--codex', '--pi');
+  assert.equal(installed.status, 0, installed.stderr);
   const agentDir = path.join(root, 'isolated pi home');
   const rpc = pi(['--mode', 'rpc', '--agent-dir', agentDir, '--no-session', '--approve',
     '--no-tools', '--no-context-files', '--no-mcp', '--offline'],
@@ -444,11 +477,108 @@ test('version reports the local CLI and project package without network access',
   const { root, run } = fixture(t);
   assert.equal(run('--apply').status, 0);
   const command = (...args) => spawnSync(process.execPath,
-    [path.join(source, 'cli.cjs'), ...args], { encoding: 'utf8' });
+    [path.join(source, 'cli.cjs'), ...args, '--lang', 'en'], { encoding: 'utf8' });
   const version = command('version', '--root', root);
   assert.equal(version.status, 0, version.stderr);
   assert.ok(version.stdout.split(/\r?\n/).includes(`CLI: v${packageVersion}`));
   assert.ok(version.stdout.split(/\r?\n/).includes(`Project: v${packageVersion}`));
   assert.match(version.stdout, /Platform: claude/);
   assert.match(command('check', '--help').stdout, /latest stable GitHub release/);
+});
+
+for (let mask = 1; mask < 16; mask++) {
+  const names = ['claude', 'codex', 'omp', 'pi'].filter((name, i) => mask & (1 << i));
+  test('project workflow: ' + names.join('+'), t => {
+    const { root } = fixture(t);
+    const result = isolatedUserRun(root, 'init', '-u', '开发者', ...names.map(name => '--' + name));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /安装完成/);
+    const version = isolatedUserRun(root, 'version');
+    assert.equal(version.status, 0, version.stderr);
+    for (const name of names) {
+      assert.ok(version.stdout.includes('平台: ' + name));
+      const manifest = JSON.parse(fs.readFileSync(path.join(root, manifestPathFor(name))));
+      for (const asset of getAssets(true, name)) {
+        assert.equal(manifest.files[asset.destination], sha256(fs.readFileSync(path.join(root, asset.destination))));
+      }
+    }
+    assert.equal(fs.existsSync(path.join(root, '.codex/hooks.json')), names.includes('codex'));
+    assert.equal(fs.existsSync(path.join(root, '.pi/extensions/yhostack.ts')), names.includes('pi'));
+    for (const userRoot of ['Claude user', 'Codex user', 'OMP user']) assert.equal(fs.existsSync(path.join(root, userRoot)), false);
+    assert.ok(fs.existsSync(path.join(root, '.yhostack/workspace/开发者/journal.md')));
+    assert.ok(fs.existsSync(path.join(root, '.yhostack/tasks/archive')));
+  });
+}
+
+test('invalid developer, incomplete arguments and corrupt configuration leave the project intact', t => {
+  const { root } = fixture(t);
+  for (const name of ['..', 'A/B', 'A\\B', 'NUL.txt', 'COM1', 'bad:', 'trailing.', 'x ']) {
+    assert.equal(isolatedUserRun(root, 'init', '-u', name, '--pi').status, 1, name);
+  }
+  for (const args of [[], ['--pi'], ['-u', 'amy'], ['--lang', 'ja']]) {
+    assert.equal(isolatedUserRun(root, 'init', ...args).status, 1);
+  }
+  assert.deepEqual(fs.readdirSync(root), []);
+  fs.mkdirSync(path.join(root, '.yhostack'));
+  for (const data of ['{', '{"version":1,"tasks_dir":"../outside"}', '{"version":1,"workflow":{"max_concurrency":0}}']) {
+    fs.writeFileSync(path.join(root, '.yhostack/config.json'), data);
+    assert.equal(isolatedUserRun(root, 'init', '-u', 'amy', '--codex').status, 1);
+    assert.deepEqual(fs.readdirSync(root), ['.yhostack']);
+    assert.deepEqual(fs.readdirSync(path.join(root, '.yhostack')), ['config.json']);
+  }
+});
+
+test('interrupted writes restore project files and remove just-created directories', t => {
+  const { root } = fixture(t);
+  const { transaction } = require('./transaction.cjs');
+  const queue = transaction(root);
+  fs.writeFileSync(path.join(root, 'existing'), 'before');
+  queue.stage('existing', 'after');
+  queue.stage('new/file', 'new');
+  queue.stage('new/error', 'error');
+  const link = fs.linkSync;
+  t.mock.method(fs, 'linkSync', (from, to) => {
+    if (to.endsWith('error')) throw new Error('injected failure');
+    link(from, to);
+  });
+  assert.throws(() => queue.apply(), /injected failure/);
+  assert.deepEqual(fs.readdirSync(root), ['existing']);
+  assert.equal(fs.readFileSync(path.join(root, 'existing'), 'utf8'), 'before');
+});
+
+test('two developers resume independent tasks and share records in a custom directory', t => {
+  const { root } = fixture(t);
+  const config = '{"version":1,"tasks_dir":"work/tasks","contexts":[],"workflow":{"max_concurrency":3}}';
+  fs.mkdirSync(path.join(root, '.yhostack'));
+  fs.writeFileSync(path.join(root, '.yhostack/config.json'), config);
+  const init = name => {
+    const result = isolatedUserRun(root, 'init', '-u', name, '--pi', '--codex');
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const task = (...args) => {
+    const result = spawnSync('python', ['.agents/skills/yhostack/tools/yhostack.py', 'task', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const context = () => require('./session-context.cjs').sessionContext(root);
+  init('Alice');
+  task('new', '--slug', 'one', '--title', 'First');
+  task('log', '--slug', 'one', '--phase', 'build', '--decision', 'a', '--why', 'b', '--evidence', 'c', '--result', 'd');
+  init('小王');
+  task('new', '--slug', 'two', '--title', 'Second');
+  assert.match(context(), /Developer: 小王[\s\S]*Current task: work\/tasks\/two.md/);
+  init('Alice');
+  assert.match(context(), /Developer: Alice[\s\S]*Current task: work\/tasks\/one.md/);
+  assert.doesNotMatch(context(), /Second/);
+  task('switch', '--slug', 'two');
+  const second = path.join(root, 'work/tasks/two.md');
+  fs.writeFileSync(second, fs.readFileSync(second, 'utf8').replace(/## Acceptance criteria[\s\S]*?\n## /, '## Acceptance criteria\n- [x] OK (observed: yes)\n## '));
+  task('archive', '--slug', 'two');
+  const workspace = path.join(root, '.yhostack/workspace/Alice');
+  assert.equal(fs.readFileSync(path.join(workspace, 'current-task'), 'utf8'), '');
+  assert.match(fs.readFileSync(path.join(workspace, 'journal.md'), 'utf8'), /start one[\s\S]*progress one build[\s\S]*switch two[\s\S]*archive two/);
+  init('小王');
+  assert.match(context(), /First/);
+  assert.doesNotMatch(context(), /Current task:/);
+  assert.equal(fs.readFileSync(path.join(root, '.yhostack/config.json'), 'utf8'), config);
+  assert.match(fs.readFileSync(path.join(root, '.yhostack/.gitignore'), 'utf8'), /^\/\.developer$/m);
 });

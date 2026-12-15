@@ -11,6 +11,8 @@ For audits of yhostack's own instructions, follow an explicitly user-selected au
 
 Substantial work with multiple outcomes, implementation steps or likely session boundaries: load `yhostack-task` and start or resume one durable tracker before implementation. Skip advice and small self-contained changes. Follow that skill for checkpoints and recovery.
 
+When a native hook supplies a project index or task summary, match the developer’s current task or fallback candidates to the latest request. Read the original record, decisions log and guidance for the affected paths. After verification, update the owning project documentation for durable changes.
+
 Ask only about unresolved choices that change the user's outcome, cost or authorization. Explain consequences in their terms. Before changing behavior, identify what would prove success and relevant failure or recovery. At handoff, distinguish observations from assumptions and missing proof.
 
 Prefer the project's established specialist or harness. For terminology, prompt refinement, stress-testing a plan, specs, ticket slicing, visual architecture review, reusable verification setup, bug regression tests, recurring corrections or project instruction audits, consult [bundled routes](references/routes.md). Select by the next needed result, including on resume. Read the selected original before acting. Name it and its purpose briefly. Explicit names within this request select the bundled copy. Reassess after each decision or result. Never run the whole list.

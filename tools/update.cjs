@@ -3,12 +3,14 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { getAssets, resolveRoot } = require('./assets.cjs');
+const { transaction, inspectPath } = require('./transaction.cjs');
+const { getAssets, resolveRoot, platforms } = require('./assets.cjs');
 
 const REPOSITORY = 'yhoops/yhostack';
 const MANIFEST_PATH = '.claude/skills/yhostack/.yhostack-install.json';
 const MANIFEST_PATHS = {
   claude: MANIFEST_PATH,
+  pi: '.pi/.yhostack-install.json',
   omp: '.omp/.yhostack-install.json',
   codex: '.agents/skills/yhostack/.yhostack-install.json',
 };
@@ -31,12 +33,14 @@ function compareVersions(left, right) {
   return 0;
 }
 
+function installedPlatforms(root) {
+  return platforms.filter(name => readManifest(root, manifestPathFor(name)));
+}
+
 function installedVersion(rootArg, platform, scope = 'project') {
-  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude, omp, or codex.');
-  const rootPath = resolveRoot(platform || 'claude', scope, rootArg);
-  const root = scope === 'user' && !fs.existsSync(rootPath) ? rootPath : fs.realpathSync(rootPath);
-  const platforms = platform ? [platform] : Object.keys(MANIFEST_PATHS);
-  const installed = platforms
+  const root = fs.realpathSync(resolveRoot(platform || 'claude', scope, rootArg));
+  const names = platform ? [platform] : platforms;
+  const installed = names
     .map(name => ({ platform: name, manifest: readManifest(root, manifestPathFor(name, scope)) }))
     .filter(item => item.manifest);
   if (installed.length > 1) {
@@ -76,9 +80,9 @@ async function latestRelease({ fetchImpl = globalThis.fetch, apiBase = 'https://
   return { tag: release.tag_name, version: release.tag_name };
 }
 
-async function checkProject({ root, platform, scope = 'project', fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' } = {}) {
+async function checkProject({ root, platform, scope = 'project', fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com', latest } = {}) {
   const local = installedVersion(root, platform, scope);
-  const release = await latestRelease({ fetchImpl, apiBase });
+  const release = latest === undefined ? await latestRelease({ fetchImpl, apiBase }) : latest;
   if (!release) return { local, latest: null, status: 'no-release' };
   if (!local.installed) return { local, latest: release, status: 'not-installed' };
   if (!local.version && !local.commit) return { local, latest: release, status: 'unknown-local-version' };
@@ -99,30 +103,9 @@ async function fetchCommitForRef(ref, { fetchImpl = globalThis.fetch, apiBase = 
   return data.sha;
 }
 
-function inspectPath(root, relative, finalType = 'file') {
-  const parts = relative.split('/');
-  let current = root;
-  for (let i = 0; i < parts.length; i++) {
-    current = path.join(current, parts[i]);
-    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-    if (!stat) return null;
-    if (stat.isSymbolicLink()) throw new Error(`Refusing linked path: ${current}`);
-    if (i < parts.length - 1 && !stat.isDirectory()) {
-      throw new Error(`Expected directory: ${current}`);
-    }
-    if (i === parts.length - 1) {
-      if (finalType === 'file' && !stat.isFile()) throw new Error(`Expected regular file: ${current}`);
-      if (finalType === 'directory' && !stat.isDirectory()) throw new Error(`Expected directory: ${current}`);
-    }
-  }
-  return current;
-}
-
 function manifestPathFor(platform, scope = 'project') {
-  const manifestPath = MANIFEST_PATHS[platform];
-  if (!manifestPath) throw new Error(`Unsupported platform: ${platform}`);
-  if (!['project', 'user'].includes(scope)) throw new Error(`Unsupported scope: ${scope}`);
-  return scope === 'user' ? manifestPath.replace(/^\.(claude|omp|agents)\//, '') : manifestPath;
+  resolveRoot(platform, scope);
+  return MANIFEST_PATHS[platform];
 }
 
 function readManifest(root, manifestPath) {
@@ -168,26 +151,17 @@ async function fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets }) {
     throw new Error(`GitHub returned an invalid commit SHA for ref "${ref}".`);
   }
   const commit = details.sha;
-  const files = await Promise.all(assets.map(async asset => {
+  const sources = [...new Set(assets.map(asset => asset.source))];
+  const downloads = new Map(await Promise.all(sources.map(async source => {
     const response = await responseOrThrow(
       fetchImpl,
-      `${rawBase}/${commit}/${asset.source}`,
-      `Download ${asset.source}`,
+      `${rawBase}/${commit}/${source}`,
+      `Download ${source}`,
     );
-    return { ...asset, content: Buffer.from(await response.arrayBuffer()) };
-  }));
+    return [source, Buffer.from(await response.arrayBuffer())];
+  })));
+  const files = assets.map(asset => ({ ...asset, content: downloads.get(asset.source) }));
   return { commit, files };
-}
-
-function safeWrite(filePath, content) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const temporary = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(temporary, content, { flag: 'wx' });
-    fs.renameSync(temporary, filePath);
-  } finally {
-    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
-  }
 }
 
 function makePlan(root, remoteFiles, previous, overwrite) {
@@ -219,104 +193,97 @@ function makePlan(root, remoteFiles, previous, overwrite) {
   return plan;
 }
 
-function backupReplacements(root, replacements, platform, scope) {
-  if (replacements.length === 0) return null;
+function stageBackups(tx, replacements, platform) {
+  if (!replacements.length) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const managedRoot = scope === 'user' ? '' : platform === 'omp' ? '.omp/' : platform === 'codex' ? '.agents/' : '.claude/';
-  const backupRoot = platform === 'omp'
-    ? `${managedRoot}.update-backups`
-    : `${managedRoot}skills/yhostack/.update-backups`;
-  const backupRelative = `${backupRoot}/${stamp}-${crypto.randomBytes(3).toString('hex')}`;
-  inspectPath(root, backupRelative, 'directory');
+  const prefix = { omp: '.omp/', codex: '.agents/', claude: '.claude/' }[platform] || '';
+  const base = prefix ? prefix + (platform === 'omp' ? '' : 'skills/yhostack/') : '.yhostack/';
+  const backup = base + '.update-backups/' + stamp + '-' + crypto.randomBytes(3).toString('hex');
   for (const file of replacements) {
-    const relativeFromManagedRoot = file.destination.slice(managedRoot.length);
-    const backupFileRelative = `${backupRelative}/${relativeFromManagedRoot}`;
-    const backupFile = inspectPath(root, backupFileRelative);
-    if (backupFile) throw new Error(`Backup already exists: ${backupFileRelative}`);
+    const target = backup + '/' + file.destination.slice(prefix.length);
+    tx.stage(target, file.before, null);
   }
-  for (const file of replacements) {
-    const relativeFromManagedRoot = file.destination.slice(managedRoot.length);
-    const backupFile = path.join(root, backupRelative, ...relativeFromManagedRoot.split('/'));
-    fs.mkdirSync(path.dirname(backupFile), { recursive: true });
-    fs.copyFileSync(path.join(root, ...file.destination.split('/')), backupFile, fs.constants.COPYFILE_EXCL);
-  }
-  return backupRelative;
+  return backup;
 }
 
 async function updateProject({
-  root: rootArg,
-  ref = null,
-  apply = false,
-  overwrite = false,
-  platform = 'claude',
-  scope = 'project',
-  fetchImpl = globalThis.fetch,
-  apiBase = 'https://api.github.com',
-  rawBase = `https://raw.githubusercontent.com/${REPOSITORY}`,
+  root: rootArg, ref = null, apply = false, overwrite = false, platform = 'claude', scope = 'project',
+  fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com', rawBase = 'https://raw.githubusercontent.com/' + REPOSITORY,
 } = {}) {
-  if (scope === 'user' && !platform) throw new Error('User scope requires --platform claude, omp, or codex.');
   const root = fs.realpathSync(resolveRoot(platform || 'claude', scope, rootArg));
-  if (!fs.statSync(root).isDirectory()) throw new Error(`Not an installation directory: ${root}`);
-  if (!platform) platform = installedVersion(root).platform;
-  if (platform === 'unknown') throw new Error('No yhostack installation manifest found; install yhostack first.');
-  if (typeof fetchImpl !== 'function') throw new Error('Node.js with built-in fetch is required.');
-  const release = ref ? null : await latestRelease({ fetchImpl, apiBase });
-  if (!ref && !release) throw new Error('No stable GitHub release is published yet; specify --ref to update from a branch or tag.');
-  ref = ref || release.tag;
-  if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.split('/').includes('..')) {
-    throw new Error(`Invalid GitHub ref: ${ref}`);
+  const selected = platform ? [platform] : installedPlatforms(root);
+  if (!selected.length) throw new Error('No yhostack installation manifest found. Run yhostack init first.');
+  const tx = transaction(root);
+  const manifests = new Map();
+  const assets = new Map();
+  const hashes = {};
+  for (const name of selected) {
+    const relative = manifestPathFor(name);
+    const before = tx.read(relative);
+    const previous = readManifest(root, relative);
+    const available = getAssets(true, name);
+    if (!previous && (['pi', 'codex'].includes(name) || !inspectPath(root, available[0].destination))) {
+      throw new Error('Platform is not installed: ' + name);
+    }
+    const files = { ...previous?.files };
+    const managed = available.filter(asset => {
+      if (files[asset.destination]) return true;
+      if (asset.source.startsWith('agents/')) return inspectPath(root, asset.destination);
+      if (!previous && (asset.source.startsWith('extensions/') || asset.source === 'tools/session-context.cjs')) return false;
+      return true;
+    });
+    manifests.set(name, { before, relative, files, managed });
+    for (const asset of managed) {
+      assets.set(asset.destination, asset);
+      if (files[asset.destination]) hashes[asset.destination] = files[asset.destination];
+    }
   }
-  const manifestPath = manifestPathFor(platform, scope);
-  const previous = readManifest(root, manifestPath);
-  const allAssets = getAssets(true, platform, scope);
-  const baseAssets = getAssets(false, platform, scope);
-  const baseDestinations = new Set(baseAssets.map(asset => asset.destination));
-  const roleAssets = allAssets.filter(asset => !baseDestinations.has(asset.destination));
-  const assets = [
-    ...baseAssets,
-    ...roleAssets.filter(asset => previous?.files?.[asset.destination] || inspectPath(root, asset.destination)),
-  ];
-  const { commit, files } = await fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets });
-  const plan = makePlan(root, files, previous, overwrite);
-  const summary = { commit, ref, platform, ...plan, applied: false, dryRun: !apply, backup: null };
+  if (!ref) {
+    const release = await latestRelease({ fetchImpl, apiBase });
+    if (!release) throw new Error('No stable GitHub release is published yet. Specify --ref to update from a branch or tag.');
+    ref = release.tag;
+  }
+  if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.split('/').includes('..')) {
+    throw new Error('Invalid GitHub ref: ' + ref);
+  }
+  const { commit, files } = await fetchRemoteAssets({ ref, fetchImpl, apiBase, rawBase, assets: [...assets.values()] });
+  const plan = makePlan(root, files, { files: hashes }, overwrite);
+  const summary = { commit, ref, platform: selected.join(','), ...plan, applied: false, dryRun: !apply, backup: null };
   if (!apply) return summary;
 
-  const manifestDestination = inspectPath(root, manifestPath);
-  if (manifestDestination) {
-    const manifestHash = sha256(fs.readFileSync(manifestDestination));
-    if (previous && manifestHash !== sha256(Buffer.from(`${JSON.stringify(previous, null, 2)}\n`))) {
-      // Preserve hand-edited metadata; the file hashes themselves remain the safety authority.
-      throw new Error(`${manifestPath} was modified; refusing to update metadata.`);
-    }
+  for (const file of plan.replace) {
+    file.before = tx.read(file.destination);
+    if (!file.before || sha256(file.before) !== file.currentHash) throw new Error('Changed during preview: ' + file.destination);
   }
-
-  const writes = [...plan.add, ...plan.replace];
-  for (const file of writes) {
-    const destination = inspectPath(root, file.destination);
-    if (file.currentHash) {
-      if (!destination || sha256(fs.readFileSync(destination)) !== file.currentHash) {
-        throw new Error(`${file.destination} changed during update planning; no update was applied.`);
+  summary.backup = stageBackups(tx, plan.replace, summary.platform);
+  const updated = new Map();
+  for (const file of [...plan.add, ...plan.replace, ...plan.unchanged]) {
+    const before = file.remoteHash ? file.before ?? null : file.content;
+    tx.stage(file.destination, file.content, before);
+    updated.set(file.destination, sha256(file.content));
+  }
+  // A targeted update may also change the shared skills tracked by the other host.
+  for (const name of ['codex', 'pi']) {
+    if (!manifests.has(name) && manifests.has(name === 'pi' ? 'codex' : 'pi')) {
+      const relative = manifestPathFor(name);
+      const before = tx.read(relative);
+      const previous = readManifest(root, relative);
+      if (previous) {
+        for (const [file, hash] of updated) {
+          if (file in previous.files) previous.files[file] = hash;
+        }
+        tx.stage(relative, JSON.stringify(previous, null, 2) + '\n', before);
       }
-    } else if (destination) {
-      throw new Error(`${file.destination} appeared during update planning; no update was applied.`);
     }
   }
-
-  summary.backup = backupReplacements(root, plan.replace, platform, scope);
-  const nextFiles = { ...(previous?.files || {}) };
-  for (const file of plan.unchanged) nextFiles[file.destination] = sha256(file.content);
-  for (const file of writes) {
-    safeWrite(path.join(root, ...file.destination.split('/')), file.content);
-    nextFiles[file.destination] = file.remoteHash;
+  for (const { relative, before, files, managed } of manifests.values()) {
+    for (const { destination } of managed) {
+      if (updated.has(destination)) files[destination] = updated.get(destination);
+    }
+    const manifest = { version: MANIFEST_VERSION, repository: REPOSITORY, ref, commit, files };
+    tx.stage(relative, JSON.stringify(manifest, null, 2) + '\n', before);
   }
-  const manifest = {
-    version: MANIFEST_VERSION,
-    repository: REPOSITORY,
-    ref,
-    commit,
-    files: nextFiles,
-  };
-  safeWrite(path.join(root, ...manifestPath.split('/')), `${JSON.stringify(manifest, null, 2)}\n`);
+  tx.apply();
   summary.applied = true;
   return summary;
 }
@@ -333,12 +300,12 @@ function parseArgs(args) {
     else if (flag === '--overwrite') options.overwrite = true;
     else if (flag === '--scope') {
       const value = args[++i];
-      if (!['project', 'user'].includes(value)) throw new Error('--scope must be project or user');
+      if (value !== 'project') throw new Error('--scope must be project. Use init -u NAME with a platform flag.');
       options.scope = value;
     }
     else if (flag === '--platform') {
       const value = args[++i];
-      if (!['claude', 'omp', 'codex'].includes(value)) throw new Error('--platform must be claude, omp, or codex');
+      if (!platforms.includes(value)) throw new Error('--platform must be claude, omp, codex, or pi');
       options.platform = value;
     }
     else if (flag === '--root' || flag === '--ref') {
@@ -355,29 +322,5 @@ function parseArgs(args) {
   return options;
 }
 
-async function runUpdateCommand(args) {
-  const options = parseArgs(args);
-  if (options.help) {
-    console.log(`Usage: yhostack update [--scope <project|user>] [--platform <claude|omp|codex>] [--root <directory>] [--ref <branch-or-tag>] [--dry-run] [--overwrite]
-
-Updates managed installation files from the latest stable GitHub release. User scope requires --platform.
-Use --ref to select another branch or tag.
-Locally modified files are preserved unless --overwrite is supplied; overwritten files are backed up.
-Use --dry-run to preview without writing.`);
-    return;
-  }
-  const summary = await updateProject(options);
-  console.log(`yhostack update | ${summary.applied ? 'Applied' : 'Preview'} | ${summary.platform} | ${summary.ref} @ ${summary.commit}`);
-  for (const category of ['add', 'replace', 'unchanged', 'conflicts', 'deleted']) {
-    for (const file of summary[category]) {
-      const action = category === 'add' ? 'Add' : category === 'replace' ? (file.overwritten ? 'Overwrite (backup)' : 'Update') : category === 'unchanged' ? 'Keep' : category === 'conflicts' ? 'Preserve local edit' : 'Preserve deleted file';
-      console.log(`${action} ${file.destination}`);
-    }
-  }
-  if (summary.backup) console.log(`Backup: ${summary.backup}`);
-  if (!summary.applied && summary.dryRun) console.log('No files written.');
-  else if (summary.conflicts.length) console.log('Some locally modified files were preserved. Review the list; use --overwrite only if you want to replace them.');
-  else console.log('Update complete.');
-}
-
-module.exports = { MANIFEST_PATH, MANIFEST_PATHS, checkProject, compareVersions, installedVersion, latestRelease, manifestPathFor, parseArgs, runUpdateCommand, sha256, updateProject };
+module.exports = { MANIFEST_PATH, MANIFEST_PATHS, checkProject, compareVersions, installedPlatforms, installedVersion,
+  latestRelease, manifestPathFor, parseArgs, readManifest, sha256, updateProject };

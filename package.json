@@ -1,6 +1,6 @@
 {
   "name": "@yhoops/yhostack",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "private": true,
   "keywords": ["pi-package"],
   "description": "Outcome-first engineering skills for Claude Code, Codex, oh-my-pi, Pi, and Magpie",
@@ -14,6 +14,7 @@
   "omp": {},
   "files": [
     "extensions/yhostack.ts",
+    "extensions/omp-session-context.ts",
     "cli.cjs",
     "skills/*/SKILL.md",
     "skills/*/agents/openai.yaml",
@@ -24,7 +25,12 @@
     "agents/yhostack-*.md",
     "commands/yhostack.md",
     "tools/yhostack.py",
+    "tools/session-context.cjs",
     "tools/assets.cjs",
+    "tools/install.cjs",
+    "tools/terminal.cjs",
+    "tools/transaction.cjs",
+    "tools/hook-install.cjs",
     "tools/update.cjs",
     "README-en.md",
     "README-zh.md",

@@ -182,6 +182,23 @@ class YhostackCliTests(unittest.TestCase):
         self.assertEqual(archive_again.returncode, 0, archive_again.stderr)
         self.assertIn("already archived", archive_again.stdout.lower())
 
+    def test_session_context_refreshes_from_helper_records(self):
+        def context():
+            return subprocess.check_output(
+                ["node", "-e", "console.log(require(process.argv[1]).sessionContext(process.cwd()))",
+                 str(SCRIPT.with_name("session-context.cjs"))], cwd=self.root, encoding="utf-8"
+            )
+
+        self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
+        self.assertEqual(self.run_cli("task", "new", "--slug", "resume", "--title", "Resume me").returncode, 0)
+        self.assertIn(".yhostack/tasks/resume.md — Resume me", context())
+        task = self.root / ".yhostack/tasks/resume.md"
+        updated = task.read_text(encoding="utf-8").replace("## Next action", "## Next action\nReview results")
+        task.write_text(updated.replace("- [ ]", "- [x] Confirm (observed: result verified)"), encoding="utf-8")
+        self.assertIn("Next: Review results", context())
+        self.assertEqual(self.run_cli("task", "archive", "--slug", "resume").returncode, 0)
+        self.assertNotIn("Resume me", context())
+
     def test_task_log_requires_active_task(self):
         self.assertEqual(self.run_cli("init", "--apply").returncode, 0)
         result = self.run_cli(

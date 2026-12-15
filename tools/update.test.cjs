@@ -85,59 +85,11 @@ function update(root, remote, options = {}) {
   });
 }
 
-for (const platform of ['claude', 'omp', 'codex']) {
-  test(`user scope ${platform} checks and updates managed assets with backups in the user root`, async t => {
-    const root = fixture(t);
-    const assets = getAssets(true, platform, 'user');
-    const files = {};
-    for (const asset of assets) {
-      const content = fs.readFileSync(path.join(source, asset.source));
-      const target = destination(root, asset.destination);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, content);
-      files[asset.destination] = sha256(content);
-    }
-    const manifestPath = manifestPathFor(platform, 'user');
-    fs.writeFileSync(destination(root, manifestPath), `${JSON.stringify({ version: 1, repository: 'yhoops/yhostack', ref: 'v0.1.0', commit: 'old-commit', files }, null, 2)}\n`);
-    const remote = createRemoteFetch(assets, { releaseTag: 'v0.2.0' });
-    const options = { root, scope: 'user', platform, fetchImpl: remote.fetchImpl, apiBase, rawBase };
-    const checked = await checkProject(options);
-    assert.equal(checked.local.version, 'v0.1.0');
-    assert.equal(checked.status, 'update-available');
-    const preview = await updateProject(options);
-    assert.equal(preview.applied, false);
-    assert.equal(installedVersion(root, platform, 'user').version, 'v0.1.0');
-    const updated = await updateProject({ ...options, apply: true });
-    assert.equal(updated.applied, true);
-    assert.ok(updated.backup);
-    for (const asset of assets) {
-      assert.deepEqual(fs.readFileSync(destination(root, asset.destination)), remote.remote.get(asset.source));
-      assert.deepEqual(fs.readFileSync(destination(root, `${updated.backup}/${asset.destination}`)), fs.readFileSync(path.join(source, asset.source)));
-    }
-    assert.equal(installedVersion(root, platform, 'user').version, 'v0.2.0');
-    assert.equal(fs.existsSync(destination(root, platform === 'claude' ? '.claude' : platform === 'omp' ? '.omp' : '.agents')), false);
-    const repeated = await updateProject({ ...options, apply: true });
-    assert.equal(repeated.replace.length, 0);
-    assert.equal(repeated.add.length, 0);
-    const changed = assets[0];
-    fs.writeFileSync(destination(root, changed.destination), 'local user edit');
-    const preserved = await updateProject({ ...options, apply: true });
-    assert.equal(preserved.conflicts[0].destination, changed.destination);
-    assert.equal(fs.readFileSync(destination(root, changed.destination), 'utf8'), 'local user edit');
-    const overwritten = await updateProject({ ...options, apply: true, overwrite: true });
-    assert.equal(fs.readFileSync(destination(root, `${overwritten.backup}/${changed.destination}`), 'utf8'), 'local user edit');
-    assert.deepEqual(fs.readFileSync(destination(root, changed.destination)), remote.remote.get(changed.source));
-  });
-}
-
-test('maintenance requires one explicit Agent for user scope and parses scope without widening defaults', async t => {
+test('maintenance rejects user scope before network access', async t => {
   const root = fixture(t);
-  assert.equal(parseArgs(['--scope', 'user', '--platform', 'omp']).scope, 'user');
-  assert.equal(parseArgs([]).scope, 'project');
-  assert.throws(() => parseArgs(['--scope', 'other']), /--scope must/);
-  assert.equal(parseArgs(['--platform', 'codex']).platform, 'codex');
-  assert.throws(() => installedVersion(root, null, 'user'), /requires --platform/);
-  await assert.rejects(updateProject({ root, scope: 'user', platform: null }), /requires --platform/);
+  assert.throws(() => parseArgs(['--scope', 'user']), /--scope must/);
+  assert.throws(() => installedVersion(root, null, 'user'), /--scope must/);
+  await assert.rejects(updateProject({ root, scope: 'user', platform: 'pi' }), /--scope must/);
   assert.deepEqual(fs.readdirSync(root), []);
 });
 
@@ -261,7 +213,7 @@ test('update preserves local edits unless overwrite is explicit, then backs them
 
 test('legacy installs treat untracked differences as conflicts and do not add optional agent roles', async t => {
   const root = fixture(t);
-  const baseAssets = getAssets(false);
+  const baseAssets = getAssets(false, 'claude', 'project', false);
   seedInstall(root, false, false);
   const guide = baseAssets.find(asset => asset.source.endsWith('/references/readme.md'));
   fs.unlinkSync(destination(root, guide.destination));
@@ -309,7 +261,7 @@ test('current updater fills skills and route resources into a v0.1.3 installatio
   const result = await update(root, remote, { apply: true });
 
   assert.equal(result.applied, true);
-  for (const asset of getAssets(false)) {
+  for (const asset of getAssets(false, 'claude', 'project', false)) {
     assert.deepEqual(fs.readFileSync(destination(root, asset.destination)), remote.remote.get(asset.source), asset.destination);
   }
   assert.equal(fs.existsSync(destination(root, '.claude/skills/grilling/SKILL.md')), true);
@@ -364,4 +316,31 @@ test('update refuses a broken manifest before network access or writes', async t
   await assert.rejects(update(root, remote, { apply: true }), /Cannot read/);
   assert.equal(remote.requests.length, 0);
   assert.equal(fs.readFileSync(file, 'utf8'), '{bad json');
+});
+
+
+test('combined upgrade pins one commit and keeps shared hashes aligned after a Pi-only update', async t => {
+  const root = fixture(t);
+  const names = ['codex', 'pi', 'claude', 'omp'];
+  const assets = names.flatMap(name => getAssets(true, name));
+  const { prepare } = require('./install.cjs');
+  prepare({ root, selected: names, developer: 'dev', agents: true }, (_, en) => en).tx.apply();
+  const remote = createRemoteFetch(assets);
+  const broken = createRemoteFetch(assets, { missingSource: 'extensions/yhostack.ts' });
+  const shared = '.agents/skills/yhostack/SKILL.md';
+  const original = fs.readFileSync(destination(root, shared));
+  await assert.rejects(update(root, broken, { platform: null, apply: true }), /404/);
+  assert.deepEqual(fs.readFileSync(destination(root, shared)), original);
+  const fileHash = name => JSON.parse(fs.readFileSync(destination(root, manifestPathFor(name)))).files[shared];
+  const partial = await update(root, remote, { platform: 'pi', apply: true });
+  assert.equal(partial.applied, true);
+  assert.equal(fileHash('pi'), fileHash('codex'));
+  assert.equal(fileHash('pi'), sha256(fs.readFileSync(destination(root, shared))));
+  assert.deepEqual(fs.readFileSync(destination(root, partial.backup + '/' + shared)), original);
+  remote.requests.length = 0;
+  const result = await update(root, remote, { platform: null, apply: true });
+  assert.equal(result.conflicts.length, 0);
+  assert.equal(remote.requests.filter(request => request.url.includes('/commits/')).length, 1);
+  assert.equal(result.unchanged.filter(item => item.destination === shared).length, 1);
+  for (const name of names) assert.equal(installedVersion(root, name).commit, commit);
 });

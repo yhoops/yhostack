@@ -119,6 +119,11 @@ def handle_init(args):
         raise YhostackError("project root is not a directory: {}".format(root))
 
     config = config_path(root)
+    if args.json:
+        loaded = load_config(root, create_default=True)
+        tasks = task_directory(root, loaded)
+        print(json.dumps({"config": loaded, "tasks": relative_posix(tasks, root)}))
+        return 0
     guidance = [name for name in GUIDANCE_NAMES if (root / name).is_file()]
     packages = discover_packages(root)
     print("Project: {}".format(root))
@@ -361,6 +366,7 @@ def handle_checks(args):
         jobs.append((item["name"], command, relative_cwd))
     if not jobs:
         raise YhostackError("provide at least one --job")
+    workspace = developer_workspace(root) if args.task else None
     task_log = active_task_for_checks(root, config, args.task) if args.task else None
     concurrency = config.get("workflow", {}).get("max_concurrency", DEFAULT_MAX_CONCURRENCY)
     print("Running {} local checks with max concurrency {}".format(len(jobs), min(concurrency, len(jobs))))
@@ -387,6 +393,7 @@ def handle_checks(args):
             )
         failed |= code != 0
     if task_log:
+        record_event(workspace, args.task, "progress", "checks failed" if failed else "checks passed")
         print("Recorded check results in task: {}".format(args.task))
     return 1 if failed else 0
 
@@ -495,6 +502,60 @@ def archived_paths(tasks, slug):
     return sorted(archive.rglob(slug + ".md"))
 
 
+def developer_workspace(root):
+    base = root / ".yhostack"
+    identity = base / ".developer"
+    if base.is_symlink() or identity.is_symlink():
+        raise YhostackError("refusing linked developer identity")
+    if not identity.exists():
+        return None
+    name = identity.read_text(encoding="utf-8").strip()
+    if not name or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f]', name):
+        raise YhostackError("invalid .yhostack/.developer")
+    workspace = base / "workspace" / name
+    if workspace.resolve() != workspace or not workspace.is_dir():
+        raise YhostackError("invalid developer workspace, run yhostack init -u NAME")
+    for path in (workspace / "current-task", workspace / "journal.md"):
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise YhostackError("invalid workspace file: {}".format(path))
+    return workspace
+
+
+def record_event(workspace, slug, event, phase=""):
+    if workspace is None:
+        return
+    pointer = workspace / "current-task"
+    previous = pointer.read_text(encoding="utf-8") if pointer.exists() else ""
+    current = previous
+    if event in ("start", "switch"):
+        current = slug + "\n"
+    elif event == "archive" and previous.strip() == slug:
+        current = ""
+    if current != previous:
+        atomic_write(pointer, current)
+    try:
+        with (workspace / "journal.md").open("a", encoding="utf-8", newline="\n") as journal:
+            journal.write("- {} {} {} {}".format(now_utc(), event, slug, clean_log_cell(phase)).rstrip() + "\n")
+    except OSError:
+        if current != previous:
+            atomic_write(pointer, previous)
+        raise
+
+
+def handle_task_switch(args):
+    root = args.root.resolve()
+    workspace = developer_workspace(root)
+    if workspace is None:
+        raise YhostackError("set a developer first with yhostack init -u NAME")
+    slug = task_slug(args.slug)
+    source = task_directory(root, load_config(root)) / (slug + ".md")
+    if source.is_symlink() or not source.is_file():
+        raise YhostackError("active task not found: {}".format(slug))
+    record_event(workspace, slug, "switch")
+    print("Current task: {}".format(relative_posix(source, root)))
+    return 0
+
+
 def handle_task_new(args):
     root = args.root.resolve()
     if not args.title.strip():
@@ -513,9 +574,11 @@ def handle_task_new(args):
     log = decision_log_path(tasks, slug)
     if log.exists() or log.is_symlink():
         raise YhostackError("decision log exists without an active task: {}".format(relative_posix(log, root)))
+    workspace = developer_workspace(root)
     atomic_write(active, task_template(slug, args.title))
     try:
         ensure_decision_log(log)
+        record_event(workspace, slug, "start")
     except (OSError, YhostackError):
         if active.exists():
             active.unlink()
@@ -556,7 +619,9 @@ def handle_task_log(args):
     if not source.is_file():
         raise YhostackError("active task not found: {}".format(slug))
     log = decision_log_path(tasks, slug)
+    workspace = developer_workspace(root)
     append_decision_log(log, args.phase, args.decision, args.why, args.evidence, args.result)
+    record_event(workspace, slug, "progress", args.phase)
     print("Logged decision: {}".format(relative_posix(log, root)))
     return 0
 
@@ -664,6 +729,7 @@ def handle_task_archive(args):
     log_destination = tasks / "archive" / year / (slug + DECISION_LOG_SUFFIX)
     if destination.exists() or (log_contents is not None and log_destination.exists()):
         raise YhostackError("archive destination already exists: {}".format(relative_posix(destination, root)))
+    workspace = developer_workspace(root)
     updated = set_task_status(contents, "archived")
     written = []
     source_removed = False
@@ -679,6 +745,7 @@ def handle_task_archive(args):
         if log_contents is not None:
             log_source.unlink()
             log_removed = True
+        record_event(workspace, slug, "archive")
     except OSError:
         if source_removed and not source.exists():
             atomic_write(source, contents)
@@ -705,6 +772,7 @@ def build_parser():
 
     init = commands.add_parser("init", help="preview or apply minimal yhostack project setup")
     init.add_argument("--apply", action="store_true", help="create the config and task directories")
+    init.add_argument("--json", action="store_true", help="validate and print the project plan without writing")
     init.set_defaults(handler=handle_init)
 
     context = commands.add_parser("context", help="list guidance that applies to target paths")
@@ -731,6 +799,10 @@ def build_parser():
     new.add_argument("--slug", required=True)
     new.add_argument("--title", required=True)
     new.set_defaults(handler=handle_task_new)
+
+    switch = task_commands.add_parser("switch", help="select an active task for this developer")
+    switch.add_argument("--slug", required=True)
+    switch.set_defaults(handler=handle_task_switch)
 
     listing = task_commands.add_parser("list", help="list active task records")
     listing.set_defaults(handler=handle_task_list)
