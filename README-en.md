@@ -40,7 +40,7 @@ Simplified Chinese is the default. Press Enter to continue or use the arrow keys
 The wizard expands the current step and collapses confirmed choices to one line. Cyan marks keyboard focus, green marks completed steps, and yellow highlights host trust actions. The completion page lists configured hosts, your workspace and startup commands.
 
 ```text
-  ◢ yhostack  v0.2.1
+  ◢ yhostack  v0.2.2
   │
   ✓  Language  English
   ✓  Developer yhoops
@@ -85,9 +85,11 @@ The Git-ignored `.yhostack/.developer` stores the current checkout identity. Swi
 
 `task new` selects the new task. Use `task switch --slug <slug>` to resume an existing one. Hooks prioritize that task, progress and next action, falling back to active tasks if the pointer is stale. Claude Code and Codex refresh on startup, resume and compaction. OMP and Pi refresh at the next user prompt.
 
+All four native hooks automatically inject the same engineering principles. Deliver the smallest runnable slice, keep solutions focused on actual requirements, avoid excessive defensive code, and verify according to risk. Add abstractions, optimization, compatibility layers, or architectural changes when evidence shows a real need, while protecting data integrity, user decisions, and real security boundaries.
+
 ## How it works
 
-Start at the first unmet outcome. Default to the smallest usable vertical slice, then iterate from feedback. Small changes go straight to implementation; discovery, specs, tickets, architecture reviews, and TDD are optional tools, not mandatory gates. Prefer usable progress and accept proportionate technical debt; protect user decisions, private data, destructive operations, and real security boundaries. Resume from the existing task record after checking the working tree.
+Start at the first unmet outcome. Deliver the smallest usable vertical slice, then iterate from verification and feedback. Keep the solution focused on known requirements, validate unknown inputs at boundaries, and handle errors where recovery or reporting has real value. Accept proportionate technical debt and improve it when evidence shows a real maintenance, performance, or reliability problem. Match verification to risk while protecting data integrity, user decisions, privacy, destructive operations, and real security boundaries.
 
 ## On-demand capabilities
 

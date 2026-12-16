@@ -267,6 +267,9 @@ test('current updater fills skills and route resources into a v0.1.3 installatio
   assert.equal(fs.existsSync(destination(root, '.claude/skills/grilling/SKILL.md')), true);
   assert.equal(fs.existsSync(destination(root, '.claude/skills/tdd/SKILL.md')), true);
   assert.equal(fs.existsSync(destination(root, '.claude/skills/yhostack/references/routes.md')), true);
+  const hookContext = fs.readFileSync(destination(root, '.claude/skills/yhostack/tools/session-context.cjs'), 'utf8');
+  assert.match(hookContext, /Engineering principles:/);
+  assert.match(hookContext, /Avoid excessive defensive code/);
 });
 
 test('oh-my-pi update targets native project paths, preserves local edits, and backs up explicit overwrites', async t => {

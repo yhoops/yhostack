@@ -167,9 +167,14 @@ for (const platform of ['claude', 'codex']) {
     assert.equal(merged.hooks.SessionStart.length, 2);
     assert.deepEqual(merged.hooks.SessionStart[0], other);
     const group = merged.hooks.SessionStart[1];
-    for (const event of ['startup', 'resume', 'compact']) {
+    for (const event of ['startup', 'resume', 'compact', 'clear', ...(platform === 'codex' ? ['fork'] : [])]) {
       assert.match(event, new RegExp(group.matcher));
-      assert.match(sessionStart(group.hooks[0].command, nested, event), /project context/);
+      const context = sessionStart(group.hooks[0].command, nested, event);
+      assert.match(context, /project context/);
+      assert.match(context, /Engineering principles:/);
+      assert.match(context, /smallest useful runnable vertical slice/);
+      assert.match(context, /Avoid excessive defensive code/);
+      assert.equal((context.match(/Engineering principles:/g) || []).length, 1);
     }
     fs.writeFileSync(path.join(nested, '.git'), 'gitdir: elsewhere');
     assert.equal(sessionStart(group.hooks[0].command, nested), '');
@@ -212,12 +217,23 @@ test('session summary previews active tasks, scoped guidance and original paths 
   fs.mkdirSync(path.join(tasks, 'archive'));
   fs.writeFileSync(path.join(tasks, 'archive/hidden.md'), task('hidden'));
   const empty = sessionContext(root);
+  assert.match(empty, /Engineering principles:/);
+  assert.match(empty, /Avoid excessive defensive code/);
+  assert.doesNotMatch(empty, /Developer:|Current task:/);
   assert.match(empty, /src\/\*\* → Guide.md/);
   assert.doesNotMatch(empty, /Do not inline|gone.md|中文/);
   fs.writeFileSync(path.join(tasks, 'alpha.md'), task('alpha'));
+  fs.writeFileSync(path.join(root, '.yhostack/.developer'), 'amy');
+  const workspace = path.join(root, '.yhostack/workspace/amy');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'current-task'), 'alpha\n');
   const single = sessionContext(root);
   assert.match(single, /work\/alpha.md — 中文 alpha\n  Progress: Working\n  Next: Review/);
+  assert.match(single, /Developer: amy/);
+  assert.ok(single.indexOf('Engineering principles:') < single.indexOf('Developer: amy'));
+  assert.ok(single.indexOf('Developer: amy') < single.indexOf('Current task: work/alpha.md'));
   assert.doesNotMatch(single, /do not inject/);
+  fs.writeFileSync(path.join(workspace, 'current-task'), '');
   for (const slug of ['beta', 'gamma', 'delta', 'epsilon']) {
     fs.writeFileSync(path.join(tasks, slug + '.md'), task(slug) + 'x'.repeat(3000));
   }
@@ -231,6 +247,38 @@ test('session summary previews active tasks, scoped guidance and original paths 
   fs.symlinkSync(outside, path.join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   fs.writeFileSync(config, JSON.stringify({ version: 1, tasks_dir: 'link' }));
   assert.doesNotMatch(sessionContext(root), /external/);
+});
+
+test('session context prioritizes engineering principles and fits available task summaries within budget', t => {
+  const { sessionContext } = require('./session-context.cjs');
+  const { root } = fixture(t);
+  const tasks = path.join(root, 'work');
+  fs.mkdirSync(tasks);
+  const base = path.join(root, '.yhostack');
+  fs.mkdirSync(base, { recursive: true });
+  fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ version: 1, tasks_dir: 'work', contexts: [] }));
+  const contexts = [];
+  for (let index = 0; index < 5; index++) {
+    const guide = 'Guide-' + index + '.md';
+    fs.writeFileSync(path.join(root, guide), 'guide');
+    contexts.push({ name: 'guidance-' + index, paths: ['src/' + 'path/'.repeat(30) + index], guides: [guide] });
+  }
+  fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ version: 1, tasks_dir: 'work', contexts }));
+  const task = slug => [
+    '---', 'id: ' + slug, 'status: active', '---', '', '# ' + slug + ' '.repeat(175),
+    '## Current progress', 'p'.repeat(400), '## Next action', 'n'.repeat(400),
+  ].join('\n');
+  for (const slug of ['alpha', 'beta', 'gamma', 'delta', 'epsilon']) fs.writeFileSync(path.join(tasks, slug + '.md'), task(slug));
+
+  const context = sessionContext(root);
+  assert.ok(context.length <= 4200);
+  assert.ok(context.length > 3600);
+  assert.match(context, /Engineering principles:/);
+  assert.match(context, /guidance-0/);
+  assert.match(context, /work\/alpha\.md — alpha/);
+  assert.match(context, /  Progress: p{100}/);
+  assert.match(context, /  Next: n{100}/);
+  assert.match(context, /More active tasks via yhostack\.py task list/);
 });
 
 test('preview is read-only', t => {
@@ -320,6 +368,10 @@ test('installs native oh-my-pi skills, command, restricted agents, and a manifes
   assert.match(fs.readFileSync(path.join(root, '.omp/commands/yhostack.md'), 'utf8'), /description: Start or resume/);
   assert.match(fs.readFileSync(path.join(root, '.omp/agents/yhostack-reviewer.md'), 'utf8'), /tools: read, grep, find, bash/);
   assert.equal(fs.existsSync(path.join(root, '.omp/yhostack/tools/yhostack.py')), true);
+  assert.equal(fs.readFileSync(path.join(root, '.omp/yhostack/tools/session-context.cjs'), 'utf8'),
+    fs.readFileSync(path.join(source, 'tools/session-context.cjs'), 'utf8'));
+  assert.match(fs.readFileSync(path.join(root, '.omp/extensions/omp-session-context.ts'), 'utf8'),
+    /context\.sessionContext\(ctx\.cwd\)/);
   assert.equal(fs.existsSync(path.join(root, '.omp/agents/yhostack-implementer.md')), true);
   assert.equal(fs.existsSync(path.join(root, '.claude')), false);
   const manifest = JSON.parse(fs.readFileSync(path.join(root, '.omp/.yhostack-install.json'), 'utf8'));
@@ -459,6 +511,9 @@ test('Pi loads the project extension and discovers each shared skill once', t =>
   });
   const installed = isolatedUserRun(root, 'init', '-u', 'pi-test', '--codex', '--pi');
   assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(fs.readFileSync(path.join(root, '.pi/tools/session-context.cjs'), 'utf8'),
+    fs.readFileSync(path.join(source, 'tools/session-context.cjs'), 'utf8'));
+  assert.match(fs.readFileSync(path.join(root, '.pi/extensions/yhostack.ts'), 'utf8'), /context\.sessionContext\(ctx\.cwd\)/);
   const agentDir = path.join(root, 'isolated pi home');
   const rpc = pi(['--mode', 'rpc', '--agent-dir', agentDir, '--no-session', '--approve',
     '--no-tools', '--no-context-files', '--no-mcp', '--offline'],

@@ -5,6 +5,16 @@ const path = require('node:path');
 
 const heading = '[yhostack project context]';
 const configFile = '.yhostack/config.json';
+const contextLimit = 4200;
+const engineeringPrinciples = [
+  'Engineering principles:',
+  '- Default to agile delivery. Build the smallest useful runnable vertical slice, validate it, and iterate.',
+  '- Keep solutions simple and focused on current requirements. Avoid speculative abstractions, premature optimization, unnecessary compatibility layers, and overengineering.',
+  '- Avoid excessive defensive code. Validate unknown input at system boundaries and handle failures where recovery or reporting has real value.',
+  '- Implement clear, low-risk changes directly. Use planning, specifications, architecture reviews, and TDD when they answer a real question or prevent a likely regression.',
+  '- Accept proportionate technical debt. Refactor when evidence shows a real maintenance, performance, or reliability problem.',
+  '- Match verification to risk. Preserve data integrity, real security boundaries, user decisions, and necessary recovery.',
+];
 
 function projectRoot(cwd) {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return;
@@ -62,41 +72,62 @@ function sessionContext(cwd, options = {}) {
     const current = identified
       ? read(localFile(root, '.yhostack/workspace/' + developer + '/current-task'), 128).trim()
       : '';
-    const lines = [heading, 'Project index: ' + configFile,
-      'Match any task candidates to the current request. For substantial work, read the matching task and decisions log or use the existing tracker. Verify branch, diff and evidence before resuming.',
-      'Resolve guidance with yhostack.py context for affected paths. Read original sources, record verification in the task and update the owning docs for durable changes.'];
-    if (identified) lines.push('Developer: ' + developer);
+    const lines = [heading, 'Project index: ' + configFile, '', ...engineeringPrinciples,
+      '', 'For substantial work, continue the matching task or existing tracker. Read the original task and decisions log before resuming.'];
+    const appendBlock = block => {
+      const extra = block.join('\n');
+      if (lines.join('\n').length + 1 + extra.length > contextLimit) return false;
+      lines.push(...block);
+      return true;
+    };
+    if (identified) appendBlock(['', 'Developer: ' + developer]);
+    const dir = localFile(root, config.tasks_dir ?? '.yhostack/tasks');
+    const taskBlocks = [];
+    let hasMoreTasks = false;
+    if (dir && fs.statSync(dir).isDirectory()) {
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      const currentIndex = entries.findIndex(entry => entry.name === current + '.md');
+      if (currentIndex > 0) entries.unshift(...entries.splice(currentIndex, 1));
+      for (const entry of entries) {
+        const summary = taskSummary(dir, entry);
+        if (!summary) continue;
+        if (taskBlocks.length === 4) {
+          hasMoreTasks = true;
+          break;
+        }
+        const relative = excerpt(path.relative(root, path.join(dir, entry.name)).split(path.sep).join('/'));
+        const preferred = entry.name === current + '.md';
+        taskBlocks.push({ preferred, lines: [
+          (preferred ? 'Current task: ' : '- ') + relative + ' — ' + summary.title,
+          ...(summary.progress ? ['  Progress: ' + summary.progress] : []),
+          ...(summary.next ? ['  Next: ' + summary.next] : []),
+        ] });
+      }
+    }
+    const currentTask = taskBlocks.find(task => task.preferred);
+    if (currentTask) appendBlock(['', ...currentTask.lines]);
+    appendBlock(['', 'Resolve guidance with yhostack.py context for affected paths. Read original sources, record verification in the task and update the owning docs for durable changes.']);
     const contexts = Array.isArray(config.contexts) ? config.contexts : [];
+    const guidance = [];
     for (const item of contexts.slice(0, 5)) {
       if (!Array.isArray(item?.paths) || !Array.isArray(item.guides)) continue;
       const patterns = item.paths.filter(value => typeof value === 'string').slice(0, 4);
       const guides = item.guides.slice(0, 4).filter(value => localFile(root, value));
       if (!patterns.length || !guides.length) continue;
       const name = typeof item.name === 'string' ? item.name + ' — ' : '';
-      lines.push('- ' + excerpt(name + patterns.join(', ') + ' → ' + guides.join(', ')));
+      guidance.push('- ' + excerpt(name + patterns.join(', ') + ' → ' + guides.join(', ')));
     }
-    const dir = localFile(root, config.tasks_dir ?? '.yhostack/tasks');
-    if (dir && fs.statSync(dir).isDirectory()) {
-      let count = 0;
-      const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-      const index = entries.findIndex(entry => entry.name === current + '.md');
-      if (index > 0) entries.unshift(...entries.splice(index, 1));
-      for (const entry of entries) {
-        const summary = taskSummary(dir, entry);
-        if (!summary) continue;
-        if (++count > 4) {
-          lines.push('More active tasks via yhostack.py task list.');
+    if (guidance.length) appendBlock(['', 'Project guidance index:', ...guidance]);
+    if (!currentTask) {
+      for (const task of taskBlocks) {
+        if (!appendBlock(['', ...task.lines])) {
+          hasMoreTasks = true;
           break;
         }
-        const relative = path.relative(root, path.join(dir, entry.name)).split(path.sep).join('/');
-        const preferred = entry.name === current + '.md';
-        lines.push((preferred ? 'Current task: ' : '- ') + relative + ' — ' + summary.title);
-        if (summary.progress) lines.push('  Progress: ' + summary.progress);
-        if (summary.next) lines.push('  Next: ' + summary.next);
-        if (preferred) break;
       }
     }
-    return lines.join('\n').slice(0, 4200);
+    if (hasMoreTasks) appendBlock(['', 'More active tasks via yhostack.py task list.']);
+    return lines.join('\n');
   } catch {
     return '';
   }
