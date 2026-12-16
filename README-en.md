@@ -40,7 +40,7 @@ Simplified Chinese is the default. Press Enter to continue or use the arrow keys
 The wizard expands the current step and collapses confirmed choices to one line. Cyan marks keyboard focus, green marks completed steps, and yellow highlights host trust actions. The completion page lists configured hosts, your workspace and startup commands.
 
 ```text
-  ◢ yhostack  v0.2.2
+  ◢ yhostack  v0.2.3
   │
   ✓  Language  English
   ✓  Developer yhoops
@@ -86,6 +86,8 @@ The Git-ignored `.yhostack/.developer` stores the current checkout identity. Swi
 `task new` selects the new task. Use `task switch --slug <slug>` to resume an existing one. Hooks prioritize that task, progress and next action, falling back to active tasks if the pointer is stale. Claude Code and Codex refresh on startup, resume and compaction. OMP and Pi refresh at the next user prompt.
 
 All four native hooks automatically inject the same engineering principles. Deliver the smallest runnable slice, keep solutions focused on actual requirements, avoid excessive defensive code, and verify according to risk. Add abstractions, optimization, compatibility layers, or architectural changes when evidence shows a real need, while protecting data integrity, user decisions, and real security boundaries.
+
+Git is optional. Hooks and task resumption do not initialize Git, create branches, or switch branches. Git projects check the existing branch and diff when relevant. Non-Git projects continue from task records and project files.
 
 ## How it works
 

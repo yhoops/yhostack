@@ -174,6 +174,10 @@ for (const platform of ['claude', 'codex']) {
       assert.match(context, /Engineering principles:/);
       assert.match(context, /smallest useful runnable vertical slice/);
       assert.match(context, /Avoid excessive defensive code/);
+      assert.match(context, /Git is optional/);
+      assert.match(context, /Never initialize Git or create or switch branches during session startup or task resumption/);
+      assert.match(context, /continue without Git/);
+      assert.equal(fs.existsSync(path.join(root, '.git')), false);
       assert.equal((context.match(/Engineering principles:/g) || []).length, 1);
     }
     fs.writeFileSync(path.join(nested, '.git'), 'gitdir: elsewhere');

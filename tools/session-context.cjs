@@ -14,6 +14,8 @@ const engineeringPrinciples = [
   '- Implement clear, low-risk changes directly. Use planning, specifications, architecture reviews, and TDD when they answer a real question or prevent a likely regression.',
   '- Accept proportionate technical debt. Refactor when evidence shows a real maintenance, performance, or reliability problem.',
   '- Match verification to risk. Preserve data integrity, real security boundaries, user decisions, and necessary recovery.',
+  '- Git is optional. Use branch and diff checks only when the project is already inside a Git repository and they matter to the task.',
+  '- Never initialize Git or create or switch branches during session startup or task resumption. In non-Git projects, use task records and project files, and continue without Git.',
 ];
 
 function projectRoot(cwd) {

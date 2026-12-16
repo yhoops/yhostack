@@ -1,6 +1,6 @@
 {
   "name": "@yhoops/yhostack",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "keywords": ["pi-package"],
   "description": "Outcome-first engineering skills for Claude Code, Codex, oh-my-pi, Pi, and Magpie",
